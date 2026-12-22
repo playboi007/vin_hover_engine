@@ -55,7 +55,8 @@ jobs:
           if [[ ${status:-0} -gt 1 ]]; then exit "$status"; fi
           awk -F'|' 'NF && !($1 == "INFO" && $3 == "DEPRECATED_MEMBER_USE" && index($8, "package:flutter/material.dart") && index($8, "package:material_ui/material_ui.dart")) { failed = 1 } END { exit failed }' "$RUNNER_TEMP/analysis.txt"
       - name: Package tests
-        run: flutter test --no-pub
+        # The random tests use 50 seeds by default. Here they use more.
+        run: flutter test --no-pub --dart-define=SEEDS=1000
       - name: Example tests
         run: flutter test --no-pub
         working-directory: example
@@ -75,7 +76,7 @@ jobs:
       - run: flutter pub get
         working-directory: example
       - name: Package tests in Chrome
-        run: flutter test --no-pub --platform chrome
+        run: flutter test --no-pub --platform chrome --dart-define=SEEDS=200
       - run: flutter build web --release --no-pub
         working-directory: example
 
