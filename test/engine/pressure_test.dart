@@ -190,6 +190,24 @@ void main() {
     time++;
   });
 
+  testWidgets('a recognizer gets each new pressure and each new stage', (
+    tester,
+  ) async {
+    final list = <(double, double)>[];
+    await tester.pumpWidget(target(recognizers: [Pressures(list)]));
+    final gesture = await mouse(tester);
+    await gesture.moveTo(center);
+    await gesture.down(center);
+    await tester.pump(ms(1));
+    list.clear();
+    for (final (pressure, stage) in [(.5, 1), (.5, 1), (.5, 2), (.6, 2)]) {
+      engine.addPressure(pressure, stage: stage);
+      await tester.pump(ms(1));
+    }
+    expect(list, [(50, .5), (50, .5), (50, .6)]);
+    await gesture.up();
+  });
+
   testWidgets('only the mouse gets it, and only while it is on the target', (
     tester,
   ) async {
