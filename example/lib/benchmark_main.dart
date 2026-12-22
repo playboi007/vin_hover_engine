@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
-/// Measures what one pointer event costs with many targets.
+/// Measures what the engine costs with many targets: its look after a frame, and
+/// one pointer event.
 ///
 ///     flutter build macos --release -t lib/benchmark_main.dart
 ///     build/macos/Build/Products/Release/vin_hover_engine_example.app/Contents/MacOS/vin_hover_engine_example -NSAppSleepDisabled YES
@@ -35,13 +36,26 @@ Future<void> _measure(int count, Scene scene) async {
   final controller = ScrollController();
   runApp(_Page(count: count, scene: scene, controller: controller));
   await WidgetsBinding.instance.endOfFrame;
+  if (!_watchesLooks) {
+    _watchesLooks = true;
+    // The engine is registered already, so this runs after the paint, and the
+    // inner callback after the look of the engine. The time includes the mouse
+    // check of Flutter, which can start the work of the engine.
+    SchedulerBinding.instance.addPersistentFrameCallback((_) {
+      _spin();
+      final start = _clock.elapsedMicroseconds;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _lookTime = _clock.elapsedMicroseconds - start;
+      });
+    });
+  }
 
   final engine = HoverEngine.instance;
   final results = <String, List<int>>{};
   var x = 0.0;
   void event() {
     x = (x + 7) % 200;
-    engine.ingest(
+    GestureBinding.instance.handlePointerEvent(
       PointerHoverEvent(
         position: Offset(x, 50),
         kind: PointerDeviceKind.mouse,
@@ -50,19 +64,17 @@ Future<void> _measure(int count, Scene scene) async {
     );
   }
 
+  event();
   for (var i = -_warmUp; i < _samples; i++) {
     controller.jumpTo(i.isEven ? 1 : 2);
     await WidgetsBinding.instance.endOfFrame;
+    final afterScroll = _lookTime;
+    SchedulerBinding.instance.scheduleFrame();
+    await WidgetsBinding.instance.endOfFrame;
     final sample = {
-      'first event after a scroll': _time(event),
-      'next event': _time(event),
-      'Flutter hit test alone': _time(
-        () => WidgetsBinding.instance.hitTestInView(
-          HitTestResult(),
-          Offset(x, 50),
-          WidgetsBinding.instance.platformDispatcher.views.first.viewId,
-        ),
-      ),
+      'look after a frame that scrolled': afterScroll,
+      'look after a frame with no motion': _lookTime,
+      'one event, with Flutter': _time(event),
     };
     if (i < 0) continue;
     sample.forEach((name, us) => (results[name] ??= []).add(us));
@@ -97,11 +109,18 @@ Future<void> _measure(int count, Scene scene) async {
 
 final _clock = Stopwatch()..start();
 
-int _time(void Function() action) {
-  // The processor slows down while the app waits for a frame. Work for 2 ms,
-  // so that each sample starts at full speed.
+int _lookTime = 0;
+bool _watchesLooks = false;
+
+/// The processor slows down while the app waits for a frame. Work for 2 ms, so
+/// that each sample starts at full speed.
+void _spin() {
   final start = _clock.elapsedMicroseconds;
   while (_clock.elapsedMicroseconds - start < 2000) {}
+}
+
+int _time(void Function() action) {
+  _spin();
   final before = _clock.elapsedMicroseconds;
   action();
   return _clock.elapsedMicroseconds - before;
