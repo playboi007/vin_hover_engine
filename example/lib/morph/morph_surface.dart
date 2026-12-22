@@ -249,8 +249,9 @@ class _CardShell extends StatelessWidget {
           BoxShadow(
             blurRadius: lifted ? 28 : 10,
             offset: Offset(0, lifted ? 14 : 4),
-            color: const Color(0xFF1B2430)
-                .withValues(alpha: lifted ? 0.3 : 0.18),
+            color: const Color(
+              0xFF1B2430,
+            ).withValues(alpha: lifted ? 0.3 : 0.18),
           ),
         ],
       ),
