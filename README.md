@@ -25,6 +25,7 @@
     <li><a href="#getting-started">Getting started</a></li>
     <li><a href="#usage">Usage</a></li>
     <li><a href="#limits">Limits</a></li>
+    <li><a href="#speed">Speed</a></li>
     <li><a href="#example-app">Example app</a></li>
     <li><a href="#development">Development</a></li>
     <li><a href="#license">License</a></li>
@@ -51,7 +52,8 @@ This is an early prototype (version 0.0.1). The API will change. Do not use it i
 | Nested targets: the inner one covers the outer one | Works |
 | Pointer capture: a target gets the pointer everywhere | Works |
 | One clock for all recognizers, with a filtered pointer speed | Works |
-| Correct result under dialogs, clips and scrolled lists | Not yet. See [Limits](#limits) |
+| Correct result with dialogs, clips, scrolled lists and rotated targets | Works |
+| Thousands of targets | Works. See [Speed](#speed) |
 | Press outside the bounds of the parent | Not yet |
 | Built-in recognizers | Not yet. Write your own, or copy the morph recognizer of the example |
 | Force Touch on macOS | Not yet |
@@ -82,6 +84,8 @@ pointer events --> HoverBinding --> HoverEngine --> recognizers --> your widget
 - **`HoverBinding`** gives each pointer event to the engine first, then to Flutter. Normal Flutter gestures do not change.
 - **`HoverTarget`** registers its child as a target.
 - **`HoverEngine`** finds the targets under the pointer and calculates the speed and the rest time.
+  - It calculates a position again only when something moved.
+  - An index gives the possible targets. Then an exact check of the shape, the clips and the paint order decides.
 - **`HoverRecognizer`** is your code. It gets callbacks and changes what the widget shows.
 
 <p align="right"><a href="#readme-top">back to top</a></p>
@@ -178,13 +182,26 @@ To follow the pointer outside the target, call `HoverEngine.instance.capture(ent
 
 The prototype has known defects. Each one has a test in [test/known_defects_test.dart](test/known_defects_test.dart).
 
-- A target under an open dialog still gets hover. The same is true for list items that are scrolled out of view.
-- The smallest target wins, also when a larger one is on top of it.
-- A rotated target uses its outer box, not its real shape.
 - When the content scrolls under a still pointer, or a target is disabled there, the result does not change until the pointer moves.
 - When a target is removed, its recognizers get no exit.
 - An exception in a recognizer stops the event.
-- The cost grows with the number of targets. Use fewer than 100 targets for now.
+- A press outside the bounds of the parent does not reach the target.
+
+One limit has no test: while the pointer moves, the engine asks each recognizer in each frame if it wants a callback. Thousands of recognizers cost time.
+
+<p align="right"><a href="#readme-top">back to top</a></p>
+
+## Speed
+
+This is the time for one pointer event with 10,000 targets, in a release build on an Apple Silicon Mac. It is the median of 60 events.
+
+| Case | macOS | Chrome, JavaScript | Chrome, WebAssembly |
+| --- | --- | --- | --- |
+| Nothing moved | 0.05 ms | 0.12 ms | 0.04 ms |
+| A list with 1,000 rows scrolled | 0.22 ms | 0.55 ms | 0.35 ms |
+| All 10,000 targets moved in one layer | 1.7 ms | 3.6 ms | 1.4 ms |
+
+One frame at 60 Hz has 16.7 ms. To measure it on your computer, run [example/lib/benchmark_main.dart](example/lib/benchmark_main.dart).
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
