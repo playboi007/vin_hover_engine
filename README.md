@@ -54,7 +54,7 @@ This is an early prototype (version 0.0.1). The API will change. Do not use it i
 | One clock for all recognizers, with a filtered pointer speed | Works |
 | Correct result with dialogs, clips, scrolled lists and rotated targets | Works |
 | Thousands of targets | Works. See [Speed](#speed) |
-| Press outside the bounds of the parent | Not yet |
+| Press outside the bounds of the parent, or near a small target | Works |
 | Built-in recognizers | Not yet. Write your own, or copy the morph recognizer of the example |
 | Force Touch on macOS | Not yet |
 
@@ -119,7 +119,7 @@ The package is not on pub.dev. Install it from git.
    }
    ```
 
-   If your app has its own binding, skip this step. The engine then gets the events through a global route of Flutter.
+   If your app has its own binding, add `HoverBindingMixin` to it as the last mixin. Without the binding, hover works, but a press outside the bounds does not.
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
@@ -174,20 +174,40 @@ Widget build(BuildContext context) => HoverTarget(
 );
 ```
 
-To follow the pointer outside the target, call `HoverEngine.instance.capture(entry!)`. Call `release(entry!)` when you are done.
+### Press outside the bounds
+
+Flutter does not find a child that is painted outside its parent. With `HoverBinding`, a `HoverTarget` gets the pointer there, and normal gestures in it work.
+
+`pressReach` makes a small target easy to click:
+
+```dart
+HoverTarget(
+  pressReach: 12, // also reacts 12 px outside its box
+  child: IconButton(icon: const Icon(Icons.close), onPressed: _close),
+)
+```
+
+A widget that is really under the pointer always wins. A dialog on top blocks the target, and a clip cuts off the extended area.
+
+### Capture
+
+A recognizer can keep the pointer, wherever it goes:
+
+```dart
+HoverEngine.instance.capture(entry!, cursor: SystemMouseCursors.grabbing);
+```
+
+Until the end of the capture, no other target and no Flutter widget gets this pointer. Call `release(entry!)` when you are done. The engine also ends the capture when the user presses Escape or goes to another app, and when the target is removed or disabled. The recognizer gets the reason in `onCaptureEnd`.
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
 ## Limits
 
-The prototype has known defects. Each one has a test in [test/known_defects_test.dart](test/known_defects_test.dart).
-
-- When the content scrolls under a still pointer, or a target is disabled there, the result does not change until the pointer moves.
-- When a target is removed, its recognizers get no exit.
-- An exception in a recognizer stops the event.
-- A press outside the bounds of the parent does not reach the target.
-
-One limit has no test: while the pointer moves, the engine asks each recognizer in each frame if it wants a callback. Thousands of recognizers cost time.
+- A mouse sends no events when it is outside the window. This is a rule of the operating system.
+- The ink splash of a button starts at the real pointer position. After a press in the `pressReach`, this is outside the button.
+- `IgnorePointer` on top of a target is see-through for the pointer, as in Flutter. To cover the target, put an empty `HoverTarget` on top.
+- A custom render object that paints its children in another order than its child list can give a wrong order of the targets. `Flow` works.
+- While the pointer moves, the engine asks each recognizer in each frame if it wants a callback. Thousands of recognizers cost time.
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
@@ -223,7 +243,6 @@ Press **Run self-test** in the app to run the full chain with artificial events.
 ```bash
 flutter analyze
 flutter test test/engine/hover_engine_test.dart      # one file
-flutter test --run-skipped --tags known_defect       # the open defects
 ```
 
 The full tests, the browser tests and the builds run on GitHub Actions for each pull request.
