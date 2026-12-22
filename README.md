@@ -59,7 +59,7 @@ This is an early prototype (version 0.0.1). The API will change. Do not use it i
 | Correct result with dialogs, clips, scrolled lists and rotated targets | Works |
 | Thousands of targets | Works. See [Speed](#speed) |
 | Flick recognizer | Not yet |
-| Force Touch on macOS | Not yet |
+| Pressure: Force Touch on macOS, and touch screens or pens that measure it | Built and tested with false events. Not yet with a real trackpad |
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
@@ -265,6 +265,26 @@ hover.capture(cursor: SystemMouseCursors.grabbing);
 
 Until `hover.release()`, no other target and no Flutter widget gets this pointer. The engine also ends the capture when the user presses Escape or goes to another app, and when the target is removed or disabled. You get a `CaptureEnded` with the reason.
 
+### Pressure
+
+`pressure` goes from 0 to 1, and `stage` is 1 for a click and 2 for a deep click. This card gets smaller while the user presses harder:
+
+```dart
+HoverTarget(
+  builder: (context, hover, child) => ListenableBuilder(
+    listenable: hover.state,
+    builder: (context, child) => Transform.scale(
+      scale: 1 - 0.1 * hover.state.value.pressure,
+      child: child,
+    ),
+    child: child,
+  ),
+  child: const MyCard(),
+)
+```
+
+Flutter for macOS does not send the pressure of the trackpad, so this package has a small macOS plugin for it. A device that does not measure pressure gives 0, also during a click. Then use `isPressed`.
+
 ### Tests
 
 A widget test needs no special setup. The engine uses the clock of the test:
@@ -273,6 +293,13 @@ A widget test needs no special setup. The engine uses the clock of the test:
 final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
 await mouse.moveTo(tester.getCenter(find.byType(HoverTarget)));
 await tester.pump(const Duration(milliseconds: 350)); // DwellStarted
+```
+
+A test can also press harder. While no button is down, this lasts for 100 ms:
+
+```dart
+HoverEngine.instance.addPressure(0.5, stage: 1);
+await tester.pump(const Duration(milliseconds: 1));
 ```
 
 <p align="right"><a href="#readme-top">back to top</a></p>

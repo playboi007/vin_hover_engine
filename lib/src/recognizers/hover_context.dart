@@ -12,6 +12,8 @@ class HoverContext {
     required this.isTop,
     required this.isCaptured,
     required this.isPressed,
+    required this.pressure,
+    required this.stage,
     required this.speed,
     required this.restSince,
     required this.ownedSince,
@@ -45,6 +47,10 @@ class HoverContext {
 
   /// A button or a finger went down on the target and is still down.
   final bool isPressed;
+
+  /// How hard the pointer presses. See `HoverState.pressure`.
+  final double pressure;
+  final int stage;
 
   /// Speed in logical pixels for each second, without jitter.
   final double speed;

@@ -411,6 +411,8 @@ class TargetContact {
     isTop: _place.isOn && _isTop,
     isCaptured: isCaptured,
     isPressed: _isPressed,
+    pressure: isOn ? session.pressure : 0,
+    stage: isOn ? session.stage : 0,
     speed: session.speed,
     restSince: _topSince > session.restSince ? _topSince : session.restSince,
     ownedSince: _ownedSince,
@@ -428,6 +430,8 @@ class TargetContact {
       a.isTop == b.isTop &&
       a.isCaptured == b.isCaptured &&
       a.isPressed == b.isPressed &&
+      a.pressure == b.pressure &&
+      a.stage == b.stage &&
       a.speed == b.speed;
 }
 

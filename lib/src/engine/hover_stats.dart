@@ -9,6 +9,8 @@ class HoverStats {
     this.speed = 0,
     this.rate = 0,
     this.abruptStop = false,
+    this.pressure = 0,
+    this.stage = 0,
     this.kind = '-',
     this.signal = '-',
     this.targets = const [],
@@ -21,6 +23,10 @@ class HoverStats {
   /// Pointer events in the last second.
   final int rate;
   final bool abruptStop;
+
+  /// See `HoverState`.
+  final double pressure;
+  final int stage;
   final String kind;
 
   /// The last scroll or pan event.
@@ -63,6 +69,8 @@ class HoverStatsNotifier extends ValueNotifier<HoverStats> {
       speed: session.motion.speedAt(now),
       rate: _eventTimes.length,
       abruptStop: session.abruptStop,
+      pressure: session.pressure,
+      stage: session.stage,
       kind: session.kind.name,
       signal: signal,
       targets: [

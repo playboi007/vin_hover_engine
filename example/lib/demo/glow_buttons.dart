@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -70,6 +71,13 @@ class GlowPainter extends CustomPainter {
     );
     canvas.drawRRect(shape, Paint()..color = const Color(0x14FFFFFF));
     if (light == 0) return;
+    // A trackpad with Force Touch fills the button: a click to one third, a
+    // deep click completely.
+    final force = math.min((hover.stage + hover.pressure) / 3, 1.0);
+    canvas.drawRRect(
+      shape,
+      Paint()..color = color.withValues(alpha: .8 * force),
+    );
     canvas.drawRRect(
       shape,
       Paint()

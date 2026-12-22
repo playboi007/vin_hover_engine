@@ -53,6 +53,25 @@ class PointerSession {
   double speed = 0;
   bool abruptStop = false;
 
+  /// See `HoverState`.
+  double pressure = 0;
+  int stage = 0;
+
+  /// Flutter has no real pressure for these.
+  bool get isMouse =>
+      kind == PointerDeviceKind.mouse || kind == PointerDeviceKind.trackpad;
+  bool get isPressing => stage > 0 || pressure > 0;
+
+  /// Takes the pressure of a finger or a pen from its event.
+  void readPressure(PointerEvent event) {
+    final range = event.pressureMax - event.pressureMin;
+    final hasSensor = event.down && range > 0;
+    stage = hasSensor ? 1 : 0;
+    pressure = hasSensor
+        ? ((event.pressure - event.pressureMin) / range).clamp(0.0, 1.0)
+        : 0;
+  }
+
   /// Engine time of the last movement.
   double movedAt = 0;
 
