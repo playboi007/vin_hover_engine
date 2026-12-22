@@ -1,3 +1,6 @@
+// Test recognizers remember what happened.
+// ignore_for_file: must_be_immutable
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -65,11 +68,13 @@ class PhaseRecorder extends Recorder {
   }
 
   @override
-  void onCaptureEnd(HoverCaptureEnd reason, HoverContext c) {
+  void onCaptureEnd(HoverEnd reason, HoverContext c) {
     phases.add(SchedulerBinding.instance.schedulerPhase);
     super.onCaptureEnd(reason, c);
   }
 }
+
+class OtherPhaseRecorder extends PhaseRecorder {}
 
 /// Releases its capture when its widget goes away.
 class ReleaseOnDispose extends StatefulWidget {
@@ -103,8 +108,6 @@ class ActionRecorder extends Recorder {
   }
 
   @override
-  bool get wantsTicks => callback == 'tick' && !fired;
-  @override
   void onEnter(HoverContext c) {
     super.onEnter(c);
     run('enter');
@@ -129,13 +132,7 @@ class ActionRecorder extends Recorder {
   }
 
   @override
-  void onTick(HoverContext c) {
-    super.onTick(c);
-    run('tick');
-  }
-
-  @override
-  void onCaptureEnd(HoverCaptureEnd reason, HoverContext c) {
+  void onCaptureEnd(HoverEnd reason, HoverContext c) {
     super.onCaptureEnd(reason, c);
     run('end');
   }
@@ -144,7 +141,7 @@ class ActionRecorder extends Recorder {
 class LoopRecorder extends Recorder {
   bool looping = true;
   @override
-  void onCaptureEnd(HoverCaptureEnd reason, HoverContext c) {
+  void onCaptureEnd(HoverEnd reason, HoverContext c) {
     super.onCaptureEnd(reason, c);
     if (looping) {
       engine.capture(entry!);
@@ -156,7 +153,11 @@ class LoopRecorder extends Recorder {
 void main() {
   HoverTestBinding();
 
-  for (final reason in HoverCaptureEnd.values) {
+  // The other two values are ends of a recognizer.
+  for (final reason in HoverEnd.values.toSet().difference({
+    HoverEnd.exited,
+    HoverEnd.finished,
+  })) {
     engineTest('capture ends with ${reason.name}', (tester) async {
       final r = Recorder();
       final other = Recorder();
@@ -164,32 +165,34 @@ void main() {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: inside);
       await mouse.moveTo(inside);
-      engine.capture(r.entry!, hold: reason != HoverCaptureEnd.pointerLeft);
+      engine.capture(r.entry!, hold: reason != HoverEnd.pointerLeft);
       await mouse.moveTo(outside);
       switch (reason) {
-        case HoverCaptureEnd.released:
+        case HoverEnd.released:
           engine.release(r.entry!);
-        case HoverCaptureEnd.canceled:
+        case HoverEnd.canceled:
           await mouse.down(outside);
           await mouse.cancel();
-        case HoverCaptureEnd.pointerLeft:
+        case HoverEnd.pointerLeft:
           await mouse.removePointer();
-        case HoverCaptureEnd.targetRemoved:
+        case HoverEnd.targetRemoved:
           await tester.pumpWidget(scene(r, show: false, other: other));
-        case HoverCaptureEnd.targetDisabled:
+        case HoverEnd.targetDisabled:
           await tester.pumpWidget(scene(r, enabled: false, other: other));
-        case HoverCaptureEnd.focusLost:
+        case HoverEnd.focusLost:
           tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.inactive,
           );
           tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.resumed,
           );
-        case HoverCaptureEnd.escape:
+        case HoverEnd.escape:
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        case HoverCaptureEnd.replaced:
+        case HoverEnd.replaced:
           engine.capture(other.entry!);
           engine.release(other.entry!);
+        case HoverEnd.exited || HoverEnd.finished:
+          break;
       }
       await tester.pump();
       expect(r.ends, [reason]);
@@ -232,7 +235,7 @@ void main() {
     await mouse.moveTo(inside);
     engine.capture(r.entry!, hold: false);
     await mouse.moveTo(const Offset(900, 700));
-    expect(r.ends, [HoverCaptureEnd.pointerLeft]);
+    expect(r.ends, [HoverEnd.pointerLeft]);
     expect(engine.captured, isNull);
     expect(r.enterExit, ['enter', 'exit']);
   });
@@ -270,7 +273,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(Dialog), findsOneWidget);
-    expect(r.ends, [HoverCaptureEnd.escape]);
+    expect(r.ends, [HoverEnd.escape]);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -316,7 +319,7 @@ void main() {
     final finger = await tester.startGesture(outside, pointer: 1);
     await finger.moveTo(const Offset(350, 350));
     expect(r.samples.last.global, const Offset(350, 350));
-    expect(r.samples.last.captured, isTrue);
+    expect(r.samples.last.isCaptured, isTrue);
     await finger.up();
     expect(r.buttons.whereType<PointerUpEvent>(), hasLength(1));
     engine.release(r.entry!);
@@ -391,19 +394,19 @@ void main() {
     await second.moveTo(const Offset(500, 300));
     expect(a.samples.last.global, const Offset(300, 300));
     expect(b.samples.last.global, const Offset(500, 300));
-    expect(a.samples.last.captured, isTrue);
-    expect(b.samples.last.captured, isTrue);
+    expect(a.samples.last.isCaptured, isTrue);
+    expect(b.samples.last.isCaptured, isTrue);
     engine.release(a.entry!);
     engine.release(b.entry!);
     await first.up();
     await second.up();
   });
 
-  engineTest('replaced recognizers get exit and enter after build', (
+  engineTest('a recognizer of another type gets enter after the build', (
     tester,
   ) async {
     final old = PhaseRecorder();
-    final next = PhaseRecorder();
+    final next = OtherPhaseRecorder();
     await tester.pumpWidget(scene(old));
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: inside);
@@ -459,7 +462,7 @@ void main() {
     engine.release(r.entry!);
   });
 
-  for (final callback in ['enter', 'exit', 'sample', 'button', 'tick', 'end']) {
+  for (final callback in ['enter', 'exit', 'sample', 'button', 'end']) {
     for (final action in ['capture', 'release', 'remove', 'disable']) {
       engineTest('$action inside $callback is safe', (tester) async {
         final r = ActionRecorder(callback, (r) {
@@ -485,10 +488,6 @@ void main() {
         if (callback == 'button') {
           await mouse.down(inside);
           await mouse.up();
-        }
-        if (callback == 'tick') {
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 16));
         }
         if (callback == 'end') {
           engine.capture(r.entry!);
@@ -548,10 +547,10 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(r.ends, [HoverCaptureEnd.canceled]);
+    expect(r.ends, [HoverEnd.canceled]);
     expect(engine.captured, isNull);
     await finger.up();
-    expect(r.ends, [HoverCaptureEnd.canceled]);
+    expect(r.ends, [HoverEnd.canceled]);
   });
   engineTest('capture blocks other widgets but leaves wheel scrolling', (
     tester,
@@ -684,7 +683,7 @@ void main() {
     HoverEngine.instance.release(target.entry!);
     await mouse.moveTo(const Offset(151, 20));
     expect(target.enterExit, ['enter', 'exit']);
-    expect(target.ends, [HoverCaptureEnd.released]);
+    expect(target.ends, [HoverEnd.released]);
     expect(cursor(), SystemMouseCursors.click);
     expect(hovers, 1);
     await mouse.removePointer();
@@ -731,7 +730,7 @@ void main() {
     // This event has the device 0 and the position (0, 0).
     tester.binding.cancelPointer(42);
     await tester.pump();
-    expect(r.ends, [HoverCaptureEnd.canceled]);
+    expect(r.ends, [HoverEnd.canceled]);
     expect(r.buttons.last, isA<PointerCancelEvent>());
   });
 
@@ -754,7 +753,7 @@ void main() {
     engine.capture(r.entry!);
     r.phases.clear();
     await tester.pumpWidget(build(withChild: false));
-    expect(r.ends, [HoverCaptureEnd.released]);
+    expect(r.ends, [HoverEnd.released]);
     expect(r.phases, isNot(contains(SchedulerPhase.persistentCallbacks)));
   });
 }

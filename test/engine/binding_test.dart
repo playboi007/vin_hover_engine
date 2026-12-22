@@ -1,3 +1,6 @@
+// Test recognizers remember what happened.
+// ignore_for_file: must_be_immutable
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -148,7 +151,7 @@ void main() {
   });
 }
 
-class _Logger extends HoverRecognizer {
+class _Logger extends Recorder {
   _Logger(this.log);
   final List<String> log;
   @override

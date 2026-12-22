@@ -1,10 +1,13 @@
+// Test recognizers remember what happened.
+// ignore_for_file: must_be_immutable
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
 import '../support/harness.dart';
 
-class Thrower extends HoverRecognizer {
+class Thrower extends Recorder {
   @override
   void onSample(HoverContext c) => throw StateError('recognizer bug');
 }
@@ -113,11 +116,11 @@ void main() {
     );
     await tester.pumpWidget(scene(enabled: true));
     hover(tester.getCenter(find.byType(HoverTarget).last));
-    expect(card.entry!.covered, isTrue);
+    expect(card.isTop, isFalse);
     await tester.pumpWidget(scene(enabled: false));
     await tester.pump(const Duration(milliseconds: 16));
     expect(button.enterExit, ['enter', 'exit']);
-    expect(card.entry!.covered, isFalse);
+    expect(card.isTop, isTrue);
   });
 
   engineTest('Enter goes from outside in, exit from inside out', (

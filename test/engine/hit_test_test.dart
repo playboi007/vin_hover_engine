@@ -121,11 +121,7 @@ void main() {
       ),
     );
     hover(const Offset(120, 120));
-    expect(
-      big.entry!.covered,
-      isFalse,
-      reason: 'the big opaque sibling is on top',
-    );
+    expect(big.isTop, isTrue, reason: 'the big opaque sibling is on top');
   });
 
   engineTest('after a scroll, the right list item is found', (tester) async {
@@ -151,8 +147,8 @@ void main() {
     await tester.pump();
     hover(const Offset(400, 126));
     expect(items[2].events, ['enter', 'sample', 'exit']);
-    expect(items[4].events, ['enter', 'sample']);
-    expect(items[4].samples.single.local, const Offset(400, 26));
+    expect(items[4].enterExit, ['enter']);
+    expect(items[4].samples.last.local, const Offset(400, 26));
   });
 
   engineTest('a captured target gets its own place far outside', (
@@ -181,6 +177,7 @@ void main() {
       final probe = Recorder();
       await tester.pumpWidget(
         Directionality(
+          key: UniqueKey(),
           textDirection: TextDirection.ltr,
           child: Stack(
             children: [

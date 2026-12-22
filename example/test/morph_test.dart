@@ -5,13 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 import 'package:vin_hover_engine_example/demo/demo_page.dart';
+import 'package:vin_hover_engine_example/morph/morph_controller.dart';
 import 'package:vin_hover_engine_example/morph/morph_painters.dart';
-import 'package:vin_hover_engine_example/morph/morph_recognizer.dart';
 import 'package:vin_hover_engine_example/morph/morph_surface.dart';
 
-/// Fake engine time in seconds. It only goes up, so the singleton engine never
-/// sees time run backwards from one test to the next.
-double _now = 100;
+/// The time of the test in seconds. The engine uses the same clock.
+double _now = 0;
 
 const _frame = Duration(milliseconds: 16);
 
@@ -23,8 +22,8 @@ class _Rig {
   final TestGesture mouse;
   Offset position = Offset.zero;
 
-  MorphRecognizer get morph =>
-      tester.widget<MorphSurface>(find.byType(MorphSurface)).recognizer;
+  MorphController get morph =>
+      tester.widget<MorphSurface>(find.byType(MorphSurface)).controller;
 
   Rect get card => tester.getRect(find.byType(MorphSurface));
 
@@ -115,11 +114,7 @@ class _Rig {
 
 void _morphTest(String name, Future<void> Function(_Rig rig) body) {
   testWidgets(name, (tester) async {
-    final engine = HoverEngine.instance;
-    final realClock = engine.clock;
-    engine.clock = () => _now;
-    addTearDown(() => engine.clock = realClock);
-
+    _now = 0;
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 900);
     addTearDown(tester.view.reset);
@@ -157,7 +152,6 @@ void main() {
     expect(find.byKey(DemoKeys.unlinkButton).hitTestable(), findsNothing);
 
     await rig.advanceUntil(MorphPhase.capturing, limit: 0.3);
-    expect(rig.morph.manual, isFalse);
     await rig.capture();
     await rig.advanceUntil(MorphPhase.revealed);
 
@@ -174,7 +168,6 @@ void main() {
 
     expect(_now, arrived, reason: 'no time passed for a dwell');
     expect(rig.morph.phase, MorphPhase.capturing);
-    expect(rig.morph.manual, isTrue);
 
     await rig.capture();
     await rig.advanceUntil(MorphPhase.revealed);
@@ -186,12 +179,13 @@ void main() {
   ) async {
     await rig.revealByLinkButton();
     await rig.advance(0.4);
-    expect(rig.morph.link, greaterThan(0), reason: 'the ring is filling');
+    final ring = rig.morph.hover.progress<Link>();
+    expect(ring.value, greaterThan(0), reason: 'the ring is filling');
 
     await rig.jumpTo(rig.unlinkButton);
     await rig.click();
     expect(rig.morph.phase, MorphPhase.unmorphing);
-    expect(rig.morph.link, 0);
+    expect(ring.value, 0);
 
     await rig.advanceUntil(MorphPhase.idle);
     await rig.advance(1.5);
@@ -266,7 +260,7 @@ void main() {
     await rig.moveTo(const Offset(700, 80));
 
     await rig.tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    expect(HoverEngine.instance.captured, isNull);
+    expect(rig.morph.hover.state.value.isCaptured, isFalse);
     await rig.advanceUntil(MorphPhase.idle);
     expect(rig.morph.drops, isEmpty);
   });

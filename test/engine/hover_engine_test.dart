@@ -58,10 +58,10 @@ void main() {
       ),
     );
     hover(const Offset(110, 110));
-    expect(parent.samples.last.covered, isTrue);
-    expect(child.samples.last.covered, isFalse);
+    expect(parent.samples.last.isTop, isFalse);
+    expect(child.samples.last.isTop, isTrue);
     hover(const Offset(180, 180));
-    expect(parent.samples.last.covered, isFalse);
+    expect(parent.samples.last.isTop, isTrue);
     expect(child.events.last, 'exit');
   });
 
@@ -73,7 +73,7 @@ void main() {
     hover(const Offset(120, 120));
     engine.capture(r.entry!);
     hover(const Offset(250, 250));
-    expect(r.samples.last.captured, isTrue);
+    expect(r.samples.last.isCaptured, isTrue);
     expect(r.samples.last.inside, isFalse);
     final count = r.samples.length;
     engine.release(r.entry!);
@@ -227,7 +227,7 @@ void main() {
     );
     hover(const Offset(110, 110));
     expect(child.events, isEmpty);
-    expect(parent.samples.single.covered, isFalse);
+    expect(parent.samples.single.isTop, isTrue);
   });
 
   engineTest('pointer removal exits target', (tester) async {
@@ -247,22 +247,6 @@ void main() {
       const PointerHoverEvent(position: Offset(120, 120), device: 1),
     );
     expect(r.events, ['enter', 'sample']);
-  });
-
-  engineTest('ticker runs while requested and stops after activity', (
-    tester,
-  ) async {
-    final r = Recorder()..ticking = true;
-    await mount(tester, target(r));
-    hover(const Offset(120, 120));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(r.ticks, greaterThan(0));
-    expect(tester.binding.hasScheduledFrame, isTrue);
-    r.ticking = false;
-    time += 1;
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
   engineTest('exclusive device ignores other devices', (tester) async {

@@ -1,3 +1,5 @@
+// ignore_for_file: invalid_use_of_internal_member
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -80,19 +82,25 @@ Future<void> _measure(int count, Scene scene) async {
     sample.forEach((name, us) => (results[name] ??= []).add(us));
   }
 
-  final entries = <HoverTargetEntry>[];
+  final targets = <RenderHoverTarget>[];
   void collect(RenderObject object) {
-    if (object is RenderHoverTarget) entries.add(object.entry);
+    if (object is RenderHoverTarget) targets.add(object);
     object.visitChildren(collect);
   }
 
   collect(WidgetsBinding.instance.rootElement!.renderObject!);
-  assert(entries.length == count);
+  assert(targets.length == count);
   for (var i = 0; i < 10; i++) {
     (results['remove all'] ??= []).add(
-      _time(() => entries.forEach(engine.unregister)),
+      _time(() {
+        for (final target in targets) {
+          engine.unregister(target.entry);
+        }
+      }),
     );
-    entries.forEach(engine.register);
+    for (final target in targets) {
+      engine.register(target.entry);
+    }
     await SchedulerBinding.instance.endOfFrame;
   }
 

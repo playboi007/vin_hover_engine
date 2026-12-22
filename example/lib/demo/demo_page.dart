@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
-import '../morph/morph_recognizer.dart';
+import '../morph/morph_controller.dart';
 import '../morph/morph_surface.dart';
 import 'demo_cards.dart';
+import 'glow_buttons.dart';
 import 'self_test.dart';
 
 class DemoKeys {
@@ -38,8 +39,9 @@ class DemoPage extends StatefulWidget {
   State<DemoPage> createState() => _DemoPageState();
 }
 
-class _DemoPageState extends State<DemoPage> {
-  final _morph = MorphRecognizer();
+class _DemoPageState extends State<DemoPage>
+    with SingleTickerProviderStateMixin {
+  late final _morph = MorphController(vsync: this);
   final List<SelfTestResult> _results = [];
   bool _testing = false;
 
@@ -55,7 +57,7 @@ class _DemoPageState extends State<DemoPage> {
       _results.clear();
     });
     final test = MorphSelfTest(
-      recognizer: _morph,
+      morph: _morph,
       linkButtonKey: DemoKeys.linkButton,
       unlinkButtonKey: DemoKeys.unlinkButton,
     );
@@ -91,17 +93,19 @@ class _DemoPageState extends State<DemoPage> {
                   width: 380,
                   height: 230,
                   child: MorphSurface(
-                    recognizer: _morph,
+                    controller: _morph,
                     front: FrontCard(
-                      onLink: _morph.startLink,
+                      onLink: _morph.start,
                       linkButtonKey: DemoKeys.linkButton,
                     ),
                     back: BackCard(
-                      onUnlink: _morph.unlink,
+                      onUnlink: _morph.stop,
                       unlinkButtonKey: DemoKeys.unlinkButton,
                     ),
                   ),
                 ),
+                const SizedBox(height: 20),
+                const GlowButtons(),
                 const SizedBox(height: 20),
                 _StatusPanel(morph: _morph),
                 const SizedBox(height: 12),
@@ -139,22 +143,21 @@ class _DemoPageState extends State<DemoPage> {
 
 class _StatusPanel extends StatelessWidget {
   const _StatusPanel({required this.morph});
-  final MorphRecognizer morph;
+  final MorphController morph;
 
   @override
   Widget build(BuildContext context) {
     final engine = HoverEngine.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([engine.stats, morph]),
+      listenable: Listenable.merge([engine.stats, morph, morph.hover.state]),
       builder: (context, _) {
         final s = engine.stats.value;
         final rows = <(String, String)>[
           ('Phase', morph.phase.name),
-          ('Morph', '${(morph.morph * 100).round()} %'),
-          ('Link', '${(morph.link * 100).round()} %'),
+          ('Owner of the card', '${morph.hover.state.value.owner ?? '-'}'),
           ('Speed', '${s.speed.toStringAsFixed(0)} px/s'),
           ('Events in last second', '${s.rate}'),
-          ('Last stop', s.abruptStop ? 'Abrupt, longer dwell' : 'Smooth'),
+          ('Last stop', s.abruptStop ? 'Abrupt' : 'Smooth'),
           ('Pointer kind', s.kind),
           (
             'Targets under pointer',
