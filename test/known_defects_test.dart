@@ -305,7 +305,7 @@ void main() {
     expect(taps, 1, reason: 'the target is outside the parent');
   }, tags: 'known_defect');
 
-  testWidgets('A target that is disabled under a still pointer is uncovered', (
+  testWidgets('Disabling a target under a still pointer sends an exit', (
     tester,
   ) async {
     final card = Probe();
