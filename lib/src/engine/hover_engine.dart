@@ -119,19 +119,23 @@ class HoverEngine {
       GestureBinding.instance.pointerRouter.addGlobalRoute(_onRoute);
       _routeInstalled = true;
     }
-    // Each widget test starts with a new mouse tracker. The pointers of the
-    // last test are gone.
+    _forgetLastTest();
+  }
+
+  /// Each widget test starts with a new mouse tracker. The pointers of the last
+  /// test are gone. A pointer can come before the first target, so each event
+  /// needs this too.
+  void _forgetLastTest() {
     final tracker = RendererBinding.instance.mouseTracker;
-    if (!identical(tracker, _mouseTracker)) {
-      _mouseTracker = tracker;
-      _sessions.clear();
-      _captures.clear();
-      _guard?.dispose();
-      _guard = null;
-      _last = PointerSession(_noKey);
-      _eventClock.reset();
-      _lastEventT = -1;
-    }
+    if (identical(tracker, _mouseTracker)) return;
+    _mouseTracker = tracker;
+    _sessions.clear();
+    _captures.clear();
+    _guard?.dispose();
+    _guard = null;
+    _last = PointerSession(_noKey);
+    _eventClock.reset();
+    _lastEventT = -1;
   }
 
   MouseTracker? _mouseTracker;
@@ -288,6 +292,7 @@ class HoverEngine {
       SchedulerBinding.instance.addPostFrameCallback((_) => ingest(e));
       return;
     }
+    _forgetLastTest();
     if (e is PointerSignalEvent ||
         e is PointerPanZoomStartEvent ||
         e is PointerPanZoomUpdateEvent ||

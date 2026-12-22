@@ -174,9 +174,9 @@ void main() {
   });
 
   testWidgets('a rebuild can change the reach', (tester) async {
-    await tester.pumpWidget(at200(target()));
+    await tester.pumpWidget(at200(target(recognizers: const [Approach(10)])));
     await (await mouse(tester)).moveTo(const Offset(150, 250));
-    expect(proximity(), .5);
+    expect(proximity(), 0);
     await tester.pumpWidget(at200(target(recognizers: const [Approach(200)])));
     expect(proximity(), .75);
     await tester.pumpWidget(at200(target(recognizers: const [Approach(20)])));
@@ -186,6 +186,33 @@ void main() {
     expect(proximity(), .5);
     await tester.pumpWidget(at200(target(recognizers: const [])));
     expect(proximity(), 0);
+  });
+
+  testWidgets('a rebuild without it sets the proximity to 0', (tester) async {
+    await tester.pumpWidget(at200(target()));
+    await (await mouse(tester)).moveTo(const Offset(250, 250));
+    expect(proximity(), 1);
+    await tester.pumpWidget(at200(target(recognizers: const [])));
+    expect(proximity(), 0);
+    expect(hover.state.value.isHovered, isTrue);
+    expect(log.take(), ['ApproachStarted', 'HoverEntered', 'ApproachEnded']);
+  });
+
+  testWidgets('a target with only a press reach senses nothing', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      page(
+        Row(
+          children: [
+            const HoverTarget(child: box),
+            HoverTarget(controller: hover, pressReach: 20, child: box),
+          ],
+        ),
+      ),
+    );
+    await (await mouse(tester)).moveTo(const Offset(90, 50));
+    expect(hover.state.value.distance, double.infinity);
   });
 
   testWidgets('with two fingers, the nearest one counts', (tester) async {
@@ -258,6 +285,45 @@ void main() {
       expect(proximity(), 1);
       await gesture.moveTo(const Offset(50, 150));
       expect(proximity(), 0, reason: 'outside the region');
+    });
+
+    testWidgets('the farthest corner can be the first one', (tester) async {
+      await tester.pumpWidget(
+        page(
+          HoverRegion(
+            child: SizedBox(
+              width: 500,
+              height: 100,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: target(recognizers: const [Approach.inRegion()]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await (await mouse(tester)).moveTo(const Offset(200, 50));
+      expect(proximity(), .5);
+    });
+
+    testWidgets('a disabled target senses nothing', (tester) async {
+      Widget build({required bool enabled}) => page(
+        HoverRegion(
+          child: HoverEnabled(
+            enabled: enabled,
+            child: Row(
+              children: [
+                target(recognizers: const [Approach.inRegion()]),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(build(enabled: true));
+      await (await mouse(tester)).moveTo(const Offset(450, 50));
+      expect(proximity(), .5);
+      await tester.pumpWidget(build(enabled: false));
+      expect(proximity(), 0);
     });
 
     testWidgets('other widgets in the region do not hide it', (tester) async {

@@ -29,6 +29,69 @@ class WantB extends Want {
   const WantB(super.after_, {super.rank, super.hold, super.after});
 }
 
+class WantC extends Want {
+  const WantC(super.after_, {super.rank, super.hold, super.after});
+}
+
+/// Throws in the method with the name [where].
+class Broken extends HoverRecognizer {
+  const Broken(this.where, {this.passive = false});
+  final String where;
+  @override
+  final bool passive;
+  @override
+  int get rank => 9;
+  @override
+  HoverRecognizerState createState() {
+    if (where == 'createState') throw StateError(where);
+    return _BrokenState();
+  }
+}
+
+class _BrokenState extends HoverRecognizerState<Broken> {
+  void _run(String method) {
+    if (recognizer.where == method) throw StateError(method);
+  }
+
+  @override
+  HoverVote vote(HoverContext c) {
+    _run('vote');
+    return HoverVote.none;
+  }
+
+  @override
+  void onStart(HoverContext c) => _run('onStart');
+  @override
+  void onUpdate(HoverContext c) => _run('onUpdate');
+  @override
+  void onEnd(HoverEnd reason, HoverContext c) => _run('onEnd');
+  @override
+  void dispose() => _run('dispose');
+}
+
+/// Writes the calls that it gets.
+class Calls extends HoverRecognizer {
+  const Calls(this.list, {this.passive = false});
+  final List<String> list;
+  @override
+  final bool passive;
+  @override
+  HoverRecognizerState createState() => _CallsState();
+}
+
+class _CallsState extends HoverRecognizerState<Calls> {
+  @override
+  HoverVote vote(HoverContext c) => HoverVote(c.restSince + .2);
+  @override
+  void onStart(HoverContext c) => recognizer.list.add('start');
+  @override
+  void onUpdate(HoverContext c) => recognizer.list.add('update');
+  @override
+  void onEnd(HoverEnd reason, HoverContext c) => recognizer.list.add('end');
+  @override
+  void dispose() => recognizer.list.add('dispose');
+}
+
 class _WantState extends HoverRecognizerState<Want> {
   @override
   HoverVote vote(HoverContext c) => HoverVote(
@@ -249,6 +312,52 @@ void main() {
       expect(log.take(), ['HoverEntered', 'DwellStarted']);
       await finger.up();
       expect(log.take(), ['DwellEnded exited', 'HoverExited']);
+    });
+
+    testWidgets('a scroll wheel does not disturb a finger', (tester) async {
+      final log = EventLog();
+      await tester.pumpWidget(
+        page(
+          HoverTarget(
+            recognizers: const [Dwell()],
+            onEvent: log.call,
+            child: box,
+          ),
+        ),
+      );
+      final finger = await tester.startGesture(center);
+      await tester.pump(ms(300));
+      await tester.sendEventToBinding(
+        const PointerScrollEvent(position: outside, scrollDelta: Offset(0, 9)),
+      );
+      await tester.pump(ms(50));
+      expect(log.take(), ['HoverEntered', 'DwellStarted']);
+      await finger.up();
+    });
+
+    testWidgets('a press that ends outside is over', (tester) async {
+      final hover = HoverController();
+      addTearDown(hover.dispose);
+      await tester.pumpWidget(
+        page(
+          HoverTarget(
+            recognizers: const [Approach(200), Dwell()],
+            controller: hover,
+            child: box,
+          ),
+        ),
+      );
+      final gesture = await mouse(tester);
+      await gesture.moveTo(center);
+      await gesture.down(center);
+      expect(hover.state.value.isPressed, isTrue);
+      await gesture.moveTo(const Offset(200, 50));
+      expect(hover.state.value.isPressed, isFalse);
+      await gesture.up();
+      await gesture.moveTo(center);
+      expect(hover.state.value.isPressed, isFalse);
+      await tester.pump(ms(350));
+      expect(hover.state.value.owner, Dwell);
     });
 
     testWidgets('a cancelled finger ends it', (tester) async {
@@ -491,10 +600,91 @@ void main() {
       expect(hover.state.value.owner, WantB);
     });
 
+    testWidgets('three recognizers can follow each other', (tester) async {
+      final hover = await rest(tester, const [
+        WantC(300, after: WantB),
+        WantB(200, after: WantA),
+        WantA(100),
+      ]);
+      final owners = <Type?>[];
+      hover.state.addListener(() => owners.add(hover.state.value.owner));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(ms(100));
+      }
+      expect(owners, [WantA, WantB, WantC]);
+    });
+
     testWidgets('a recognizer with after needs that owner', (tester) async {
       final hover = await rest(tester, const [WantA(200, after: WantB)]);
       await tester.pump(ms(2000));
       expect(hover.state.value.owner, isNull);
     });
+  });
+
+  group('a recognizer', () {
+    Widget build(List<HoverRecognizer> recognizers, {EventLog? log}) => page(
+      HoverTarget(recognizers: recognizers, onEvent: log?.call, child: box),
+    );
+
+    testWidgets('gets each call at the correct time', (tester) async {
+      final calls = <String>[];
+      List<String> take() {
+        final result = List.of(calls);
+        calls.clear();
+        return result;
+      }
+
+      await tester.pumpWidget(build([Calls(calls)]));
+      final gesture = await mouse(tester);
+      await gesture.moveTo(center);
+      expect(take(), isEmpty);
+      await tester.pump(ms(200));
+      expect(take(), ['start', 'update'], reason: 'an update comes directly');
+      await tester.pump(ms(200));
+      await tester.pumpWidget(build([Calls(calls)]));
+      expect(take(), ['update'], reason: 'the configuration is new');
+      await gesture.moveTo(center + const Offset(1, 0));
+      expect(take(), ['update']);
+      await gesture.moveTo(outside);
+      expect(take(), ['end', 'dispose']);
+    });
+
+    for (final passive in [false, true]) {
+      for (final method in [
+        'createState',
+        if (!passive) 'vote',
+        if (passive) ...['onStart', 'onUpdate', 'onEnd'],
+        'dispose',
+      ]) {
+        final kind = passive ? 'passive' : 'waiting';
+        testWidgets('an error in $method ($kind) stays there', (tester) async {
+          final errors = <Object>[];
+          final old = FlutterError.onError;
+          FlutterError.onError = (details) => errors.add(details.exception);
+          final log = EventLog();
+          final all = [
+            Broken(method, passive: passive),
+            const Dwell(),
+            const Approach(100),
+          ];
+          await tester.pumpWidget(build(all, log: log));
+          final gesture = await mouse(tester);
+          await gesture.moveTo(center);
+          await tester.pump(ms(350));
+          await gesture.moveTo(outside);
+          FlutterError.onError = old;
+          expect(errors, isNotEmpty);
+          expect(errors, everyElement(isStateError));
+          expect(log.take(), [
+            'ApproachStarted',
+            'HoverEntered',
+            'DwellStarted',
+            'DwellEnded exited',
+            'HoverExited',
+            'ApproachEnded',
+          ]);
+        });
+      }
+    }
   });
 }

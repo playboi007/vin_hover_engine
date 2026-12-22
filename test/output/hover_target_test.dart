@@ -194,32 +194,63 @@ void main() {
     ) async {
       final hover = HoverController();
       addTearDown(hover.dispose);
-      Widget build({required bool ring}) => page(
-        Column(
-          children: [
-            ListenableBuilder(
-              listenable: HoverEngine.instance.stats,
-              builder: (_, _) => const SizedBox(),
-            ),
-            HoverTarget(
-              recognizers: const [Dwell()],
-              controller: hover,
-              child: box,
-            ),
-            if (ring)
+      var ring = false;
+      late StateSetter set;
+      await tester.pumpWidget(
+        page(
+          Column(
+            children: [
               ListenableBuilder(
-                listenable: hover.progress<Dwell>(),
+                listenable: HoverEngine.instance.stats,
                 builder: (_, _) => const SizedBox(),
               ),
-          ],
+              HoverTarget(
+                recognizers: const [Dwell()],
+                controller: hover,
+                child: box,
+              ),
+              StatefulBuilder(
+                builder: (_, setState) {
+                  set = setState;
+                  if (!ring) return const SizedBox();
+                  return ListenableBuilder(
+                    listenable: hover.progress<Dwell>(),
+                    builder: (_, _) => const SizedBox(),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       );
-      await tester.pumpWidget(build(ring: false));
       await (await mouse(tester)).moveTo(center);
-      await tester.pumpWidget(build(ring: true), duration: ms(100));
+      // Only this part builds again, so the view of the stats must not change.
+      set(() => ring = true);
+      await tester.pump(ms(100));
       expect(tester.takeException(), isNull);
       await tester.pump(ms(75));
       expect(hover.progress<Dwell>().value, closeTo(.5, 1e-3));
+    });
+
+    testWidgets('goes to 0 when the controller leaves the target', (
+      tester,
+    ) async {
+      final hover = HoverController();
+      addTearDown(hover.dispose);
+      final progress = hover.progress<Dwell>()..addListener(() {});
+      Widget build(HoverController? controller) => page(
+        HoverTarget(
+          recognizers: const [Dwell()],
+          controller: controller,
+          child: box,
+        ),
+      );
+      await tester.pumpWidget(build(hover));
+      await (await mouse(tester)).moveTo(center);
+      await tester.pump(ms(175));
+      expect(progress.value, closeTo(.5, 1e-3));
+      await tester.pumpWidget(build(null));
+      expect(progress.value, 0);
     });
 
     testWidgets('a link after a dwell waits for the dwell', (tester) async {
@@ -314,6 +345,29 @@ void main() {
       expect(log.take(), ['DwellStarted']);
     });
 
+    testWidgets('stop also ends a wait', (tester) async {
+      final hover = HoverController();
+      addTearDown(hover.dispose);
+      await tester.pumpWidget(
+        page(
+          HoverTarget(
+            recognizers: const [Dwell()],
+            controller: hover,
+            child: box,
+          ),
+        ),
+      );
+      final gesture = await mouse(tester);
+      await gesture.moveTo(center);
+      await tester.pump(ms(300));
+      hover.stop();
+      await tester.pump(ms(1000));
+      expect(hover.state.value.owner, isNull);
+      await gesture.moveTo(center + const Offset(10, 0));
+      await tester.pump(ms(350));
+      expect(hover.state.value.owner, Dwell);
+    });
+
     testWidgets('a listener can stop what just started', (tester) async {
       final log = EventLog();
       final hover = HoverController();
@@ -387,8 +441,15 @@ void main() {
       tester,
     ) async {
       final log = EventLog();
+      final hover = HoverController();
+      addTearDown(hover.dispose);
       Widget build(List<HoverRecognizer> recognizers) => page(
-        HoverTarget(recognizers: recognizers, onEvent: log.call, child: box),
+        HoverTarget(
+          recognizers: recognizers,
+          controller: hover,
+          onEvent: log.call,
+          child: box,
+        ),
       );
       await tester.pumpWidget(build([Dwell(ms(100))]));
       await (await mouse(tester)).moveTo(center);
@@ -398,6 +459,7 @@ void main() {
       expect(log.take(), isEmpty);
       await tester.pumpWidget(build([const Link()]));
       expect(log.take(), ['DwellEnded released']);
+      expect(hover.state.value.owner, isNull);
     });
 
     testWidgets('a shorter time counts at once', (tester) async {

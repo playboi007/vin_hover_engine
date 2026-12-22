@@ -689,6 +689,31 @@ void main() {
     await mouse.removePointer();
   });
 
+  engineTest('a link shows its cursor everywhere', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: HoverTarget(
+            recognizers: [Link(time: Duration.zero)],
+            child: SizedBox(width: 100, height: 100),
+          ),
+        ),
+      ),
+    );
+    MouseCursor? cursor() =>
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(20, 20));
+    await mouse.moveTo(const Offset(300, 300));
+    expect(cursor(), SystemMouseCursors.grabbing);
+    await mouse.down(const Offset(300, 300));
+    await mouse.up();
+    await mouse.moveTo(const Offset(301, 300));
+    expect(cursor(), SystemMouseCursors.basic);
+    await mouse.removePointer();
+  });
+
   engineTest('unheld capture stays while the pointer is in the window', (
     tester,
   ) async {

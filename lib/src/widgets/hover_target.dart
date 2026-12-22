@@ -121,9 +121,7 @@ class _HoverTargetState extends State<HoverTarget> {
 
   void _listen() => _events = widget.onEvent == null
       ? null
-      : _controller!.events.listen((event) {
-          if (mounted) widget.onEvent?.call(event);
-        });
+      : _controller!.events.listen((event) => widget.onEvent?.call(event));
 
   @override
   void dispose() {

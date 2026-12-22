@@ -19,6 +19,18 @@ class Second extends First {
   const Second();
 }
 
+/// Starts at once when [First] owns the target.
+class Follower extends HoverRecognizer {
+  const Follower() : super(after: First);
+  @override
+  HoverRecognizerState createState() => _FollowerState();
+}
+
+class _FollowerState extends HoverRecognizerState<Follower> {
+  @override
+  HoverVote vote(HoverContext c) => HoverVote(c.now);
+}
+
 class _HoldState extends HoverRecognizerState<First> {
   @override
   void onStart(HoverContext c) => capture();
@@ -53,6 +65,30 @@ void main() {
     hover.release();
     expect(hover.state.value.owner, isNull);
     expect(log.take(), ['CaptureEnded released', 'HoverExited']);
+  });
+
+  testWidgets('a recognizer can follow the owner of a capture', (tester) async {
+    await tester.pumpWidget(page(target(const [First(), Follower()])));
+    final gesture = await mouse(tester);
+    await gesture.moveTo(center);
+    expect(hover.start<First>(), isTrue);
+    expect(hover.state.value.owner, Follower);
+    expect(hover.state.value.isCaptured, isFalse);
+  });
+
+  testWidgets('nothing starts while the captured pointer is outside', (
+    tester,
+  ) async {
+    await tester.pumpWidget(page(target(const [First()])));
+    final gesture = await mouse(tester);
+    await gesture.moveTo(center);
+    hover.capture();
+    await gesture.moveTo(outside);
+    expect(hover.start<First>(), isFalse);
+    expect(hover.state.value.owner, isNull);
+    await gesture.moveTo(center);
+    expect(hover.start<First>(), isTrue);
+    hover.release();
   });
 
   testWidgets('the capture of the app stays when an owner ends', (
