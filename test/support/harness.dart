@@ -142,7 +142,9 @@ void engineTest(String name, Future<void> Function(WidgetTester) body) {
         engine.release(engine.captured!);
       }
       for (final device in [0, 1, 2]) {
-        engine.ingest(PointerRemovedEvent(device: device));
+        engine.ingest(
+          PointerRemovedEvent(device: device, kind: PointerDeviceKind.mouse),
+        );
       }
       await tester.pumpWidget(const SizedBox.shrink());
       engine

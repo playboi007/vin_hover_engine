@@ -339,7 +339,8 @@ class HoverEngine {
     if (session.capture case final capture? when !capture.hold) {
       if (!_isInWindow(e)) _endCapture(session, HoverEnd.pointerLeft);
     }
-    _look(session, path, session.movedAt);
+    _find([session], path);
+    _update([session], session.movedAt);
     if (!isButton) return;
     _sendButton(session, e);
     if (e is PointerUpEvent && e.kind == PointerDeviceKind.touch) {
@@ -478,16 +479,11 @@ class HoverEngine {
         }
         _sendEnds();
         final looks = List.of(_needsLook);
+        final updates = {..._needsUpdate, ...looks};
         _needsLook.clear();
-        for (final session in looks) {
-          _needsUpdate.remove(session);
-          _look(session, null, now);
-        }
-        final updates = List.of(_needsUpdate);
         _needsUpdate.clear();
-        for (final session in updates) {
-          _update(session, now);
-        }
+        _find(looks);
+        _update(updates, now);
         // An end that is still open changes the state too.
         if (_ends.isEmpty) _publish();
       }
@@ -668,10 +664,13 @@ class HoverEngine {
       SchedulerBinding.instance.schedulerPhase ==
       SchedulerPhase.persistentCallbacks;
 
-  /// Finds the targets at the pointer. [since] is the engine time of the
-  /// movement that is the reason.
-  void _look(PointerSession session, HitTestResult? path, double since) {
-    if (session.capture case final capture?) {
+  /// Finds the targets at these pointers. [path] is what Flutter finds, when the
+  /// caller knows it already.
+  void _find(List<PointerSession> sessions, [HitTestResult? path]) {
+    if (sessions.isEmpty) return;
+    for (final session in sessions) {
+      final capture = session.capture;
+      if (capture == null) continue;
       if (!_entries.contains(capture.owner)) {
         _endCapture(session, HoverEnd.targetRemoved);
       } else if (!capture.owner.enabled) {
@@ -680,26 +679,63 @@ class HoverEngine {
     }
     // Before the recognizers of the old owner are gone.
     _sendEnds();
-    final position = session.position;
-    session.places =
-        position == null || session.isAway || session.capture != null
-        ? const []
-        : _finder.find(position, session.viewId, path);
-    _update(session, since);
+    for (final session in sessions) {
+      final position = session.position;
+      session.places =
+          position == null || session.isAway || session.capture != null
+          ? const []
+          : _finder.find(position, session.viewId, path);
+    }
   }
 
-  /// Tells the targets where the pointer is, and what time it is.
-  void _update(PointerSession session, double since) {
+  /// Tells the targets where the pointers are, and what time it is. [since] is
+  /// the engine time of the movement that is the reason.
+  void _update(Iterable<PointerSession> sessions, double since) {
+    // First the places of all pointers in all targets, then the callbacks. So
+    // each callback sees the new situation, and a target with two pointers gets
+    // no exit when one of them replaces the other.
+    final all = [
+      for (final session in sessions)
+        if (_place(session, since) case final before?) (session, before),
+    ];
+    // Out from the inner target to the outer one, in from the outer one to the
+    // inner one.
+    for (final (session, before) in all) {
+      for (final contact in before.values) {
+        if (session.contacts.containsKey(contact.entry)) {
+          contact.leave(HoverEnd.exited);
+        } else {
+          contact.end(_reasonToLeave(contact.entry, session));
+        }
+      }
+    }
+    for (final (session, _) in all) {
+      for (final contact in session.contacts.values.toList().reversed) {
+        contact.update();
+      }
+    }
+  }
+
+  HoverEnd _reasonToLeave(HoverTargetEntry entry, PointerSession session) {
+    if (!_entries.contains(entry)) return HoverEnd.targetRemoved;
+    if (!entry.enabled) return HoverEnd.targetDisabled;
+    return session.isCanceled ? HoverEnd.canceled : HoverEnd.exited;
+  }
+
+  /// Sets the new contacts of a pointer. Returns the old ones, or null when
+  /// there is nothing to do.
+  Map<HoverTargetEntry, TargetContact>? _place(
+    PointerSession session,
+    double since,
+  ) {
     var places = session.places;
     if (session.capture case final capture? when session.position != null) {
       places = [_capturedPlace(session, capture.owner)];
     }
     final before = session.contacts;
-    if (places.isEmpty && before.isEmpty) return;
+    if (places.isEmpty && before.isEmpty) return null;
     session.speed = session.motion.speedAt(since);
 
-    // First the place in all targets, then the callbacks. So each callback sees
-    // the new situation.
     final next = Map<HoverTargetEntry, TargetContact>.identity();
     session.contacts = next;
     for (final (i, place) in places.indexed) {
@@ -731,28 +767,7 @@ class HoverEngine {
       );
       _changed.add(entry);
     }
-
-    // Out from the inner target to the outer one, in from the outer one to the
-    // inner one.
-    for (final contact in before.values) {
-      final entry = contact.entry;
-      if (next.containsKey(entry)) {
-        contact.leave(HoverEnd.exited);
-      } else {
-        contact.end(
-          !_entries.contains(entry)
-              ? HoverEnd.targetRemoved
-              : !entry.enabled
-              ? HoverEnd.targetDisabled
-              : session.isCanceled
-              ? HoverEnd.canceled
-              : HoverEnd.exited,
-        );
-      }
-    }
-    for (final contact in next.values.toList().reversed) {
-      contact.update();
-    }
+    return before;
   }
 
   TargetPlace _capturedPlace(PointerSession session, HoverTargetEntry entry) {

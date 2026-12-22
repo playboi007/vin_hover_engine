@@ -196,11 +196,12 @@ class TargetContact {
     return null;
   }
 
-  bool canStart(Type recognizer) => isOn && _find(recognizer) != null;
+  bool canStart(Type recognizer) =>
+      isOn && _context.inside && _find(recognizer) != null;
 
   void start(Type recognizer) {
     final state = _find(recognizer);
-    if (state == null || !isOn) return;
+    if (state == null || !isOn || !_context.inside) return;
     _closedAt = null;
     if (!identical(state, _owner)) _own(state);
     _isChanged = true;

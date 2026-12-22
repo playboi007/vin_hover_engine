@@ -186,7 +186,9 @@ void main() {
       time += 0.008;
       hover(Offset(i * 8.0, 0));
     }
-    engine.ingest(const PointerRemovedEvent(device: 1));
+    engine.ingest(
+      const PointerRemovedEvent(device: 1, kind: PointerDeviceKind.mouse),
+    );
     time += 0.008;
     hover(const Offset(700, 500));
     expect(r.samples.last.speed, 0);
@@ -196,9 +198,13 @@ void main() {
     final r = Recorder();
     await mount(tester, target(r));
     hover(const Offset(120, 120));
-    engine.ingest(const PointerRemovedEvent(device: 2));
+    engine.ingest(
+      const PointerRemovedEvent(device: 2, kind: PointerDeviceKind.mouse),
+    );
     expect(r.events, ['enter', 'sample']);
-    engine.ingest(const PointerRemovedEvent(device: 1));
+    engine.ingest(
+      const PointerRemovedEvent(device: 1, kind: PointerDeviceKind.mouse),
+    );
     expect(r.events, ['enter', 'sample', 'exit']);
   });
 
@@ -234,7 +240,9 @@ void main() {
     final r = Recorder();
     await mount(tester, target(r));
     hover(const Offset(120, 120));
-    engine.ingest(const PointerRemovedEvent(device: 1));
+    engine.ingest(
+      const PointerRemovedEvent(device: 1, kind: PointerDeviceKind.mouse),
+    );
     expect(r.events, ['enter', 'sample', 'exit']);
   });
 

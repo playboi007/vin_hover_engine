@@ -466,6 +466,27 @@ void main() {
     });
   });
 
+  testWidgets('a pointer that replaces another one in a frame is no exit', (
+    tester,
+  ) async {
+    final log = EventLog();
+    Widget build({required double left}) => page(
+      Padding(
+        padding: EdgeInsets.only(left: left),
+        child: HoverTarget(onEvent: log.call, child: box),
+      ),
+    );
+    await tester.pumpWidget(build(left: 0));
+    final first = await tester.startGesture(const Offset(50, 50), pointer: 1);
+    final second = await tester.startGesture(const Offset(250, 50), pointer: 2);
+    expect(log.take(), ['HoverEntered']);
+    await tester.pumpWidget(build(left: 200));
+    expect(log.take(), isEmpty);
+    await first.up();
+    await second.up();
+    expect(log.take(), ['HoverExited']);
+  });
+
   testWidgets('the exit of a removed target comes after the frame', (
     tester,
   ) async {
