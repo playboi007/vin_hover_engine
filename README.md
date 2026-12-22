@@ -213,13 +213,13 @@ Until the end of the capture, no other target and no Flutter widget gets this po
 
 ## Speed
 
-This is the time for one pointer event with 10,000 targets, in a release build on an Apple Silicon Mac. It is the median of 60 events.
+The time with 10,000 targets, in a release build on an Apple M1. Each value is the median of 60 samples and includes Flutter's own mouse check.
 
 | Case | macOS | Chrome, JavaScript | Chrome, WebAssembly |
 | --- | --- | --- | --- |
-| Nothing moved | 0.05 ms | 0.12 ms | 0.04 ms |
-| A list with 1,000 rows scrolled | 0.22 ms | 0.55 ms | 0.35 ms |
-| All 10,000 targets moved in one layer | 1.7 ms | 3.6 ms | 1.4 ms |
+| One pointer event | 0.11 ms | 0.17 ms | 0.10 ms |
+| After a frame: a list with 1,000 rows scrolled | 0.38 ms | 0.69 ms | 0.46 ms |
+| After a frame: all targets moved in one layer | 2.2 ms | 3.9 ms | 1.9 ms |
 
 One frame at 60 Hz has 16.7 ms. To measure it on your computer, run [example/lib/benchmark_main.dart](example/lib/benchmark_main.dart).
 
