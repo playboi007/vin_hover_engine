@@ -5,16 +5,12 @@ import 'package:vin_hover_engine/vin_hover_engine.dart';
 
 class Probe extends HoverRecognizer {
   final log = <String>[];
-  final speeds = <double>[];
 
   @override
   void onEnter(HoverContext context) => log.add('enter');
 
   @override
   void onExit(HoverContext context) => log.add('exit');
-
-  @override
-  void onSample(HoverContext context) => speeds.add(context.speed);
 
   @override
   void onButton(PointerEvent event, HoverContext context) =>
@@ -239,29 +235,6 @@ void main() {
       ),
     );
     expect(() => feed(const Offset(400, 300)), returnsNormally);
-  }, tags: 'known_defect');
-
-  testWidgets('Equal timestamps do not reset speed', (tester) async {
-    final probe = Probe();
-    await tester.pumpWidget(
-      page(HoverTarget(recognizers: [probe], child: const SizedBox.expand())),
-    );
-    for (var i = 0; i < 60; i++) {
-      final ms = 100000 + (i ~/ 3) * 4;
-      HoverEngine.instance.ingest(
-        PointerHoverEvent(
-          position: Offset(i * 4.0, 0),
-          timeStamp: Duration(milliseconds: ms),
-          kind: PointerDeviceKind.mouse,
-        ),
-      );
-    }
-    final speeds = probe.speeds.sublist(31);
-    expect(
-      speeds.where((speed) => speed == 0),
-      isEmpty,
-      reason: 'constant 3000 px/s motion: $speeds',
-    );
   }, tags: 'known_defect');
 
   testWidgets('A press reaches a target outside its parent bounds', (

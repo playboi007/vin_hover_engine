@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../input/clock_offset.dart';
 import '../input/motion.dart';
 
 /// What a recognizer knows about the pointer, relative to its target.
@@ -136,11 +137,16 @@ class HoverEngine {
   List<HoverTargetEntry> _stack = const [];
   HoverTargetEntry? _captured;
 
-  final MotionTracker _motion = MotionTracker();
+  final ClockOffset _eventClock = ClockOffset();
+
+  /// One history for each device, so a finger does not change the speed of the
+  /// mouse. The clock is the same for all of them.
+  final Map<int, MotionTracker> _motions = {};
+  MotionTracker _motion = MotionTracker();
+  int? _device;
   Offset? _global;
   PointerDeviceKind? _kind;
   double _lastEventT = -1;
-  double _lastStamp = -1;
   Offset _anchor = Offset.zero;
   double _anchorT = 0;
   bool _abrupt = false;
@@ -203,6 +209,8 @@ class HoverEngine {
     }
 
     if (e is PointerRemovedEvent) {
+      _motions.remove(e.device);
+      if (e.device != _device) return;
       _global = null;
       _updateStack();
       requestTicks();
@@ -213,10 +221,10 @@ class HoverEngine {
     final isButton = e is PointerDownEvent || e is PointerUpEvent;
     if (!isMotion && !isButton) return;
 
-    _record(e);
+    final time = _record(e);
     if (isMotion && (e.position - _anchor).distance > dwellRadius) {
       _anchor = e.position;
-      _anchorT = now;
+      _anchorT = time;
       _abrupt = _motion.abruptStop;
     }
     _updateStack();
@@ -235,23 +243,28 @@ class HoverEngine {
     requestTicks();
   }
 
-  void _record(PointerEvent e) {
-    final t0 = now;
-    var t = e.timeStamp.inMicroseconds / 1e6;
-    // A jump in the time domain (for example synthetic events) resets the
-    // tracker, so speed stays correct.
-    if (t < _lastStamp || t - _lastStamp > 1.0) {
-      _motion.reset();
-    } else if (t == _lastStamp) {
-      t += 1e-4;
+  /// Adds the event to the motion history. Returns its engine time, which is
+  /// earlier than [now] when the event had to wait for a slow frame.
+  double _record(PointerEvent e) {
+    final arrival = now;
+    if (arrival < _lastEventT) {
+      // Only a replaced [clock] can go back.
+      _eventClock.reset();
+      _motions.clear();
     }
-    _lastStamp = t;
-    _motion.add(e.position, t);
-    _speed = _motion.speedOver(0, 0.06);
-    _lastEventT = t0;
-    _eventTimes.add(t0);
+    final time = _eventClock.toEngine(
+      e.timeStamp.inMicroseconds / Duration.microsecondsPerSecond,
+      arrival,
+    );
+    _device = e.device;
+    _motion = _motions[e.device] ??= MotionTracker();
+    _motion.add(e.position, time);
+    _speed = _motion.speedAt(time);
+    _lastEventT = arrival;
+    _eventTimes.add(arrival);
     _kind = e.kind;
     _global = e.position;
+    return time;
   }
 
   // ── Hit test ───────────────────────────────────────────────
@@ -316,7 +329,7 @@ class HoverEngine {
     while (_eventTimes.isNotEmpty && t - _eventTimes.first > 1) {
       _eventTimes.removeAt(0);
     }
-    _speed = t - _lastEventT > 0.06 ? 0.0 : _motion.speedOver(0, 0.06);
+    _speed = _motion.speedAt(t);
 
     var wants = false;
     for (final e in List.of(_entries)) {
