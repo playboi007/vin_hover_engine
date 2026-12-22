@@ -367,6 +367,20 @@ class BoundaryBox extends RenderProxyBox {
   }
 }
 
+/// The random trees have only round clips with a radius of 6.
+bool inRoundCorners(Size size, Offset at) {
+  final radius = math.min(6.0, size.shortestSide / 2);
+  final dx = math.max(
+    0.0,
+    (at.dx - size.width / 2).abs() - size.width / 2 + radius,
+  );
+  final dy = math.max(
+    0.0,
+    (at.dy - size.height / 2).abs() - size.height / 2 + radius,
+  );
+  return dx * dx + dy * dy <= radius * radius;
+}
+
 bool truthVisible(RenderBox box, Offset local) {
   RenderObject child = box;
   while (child.parent != null) {
@@ -389,11 +403,10 @@ bool truthVisible(RenderBox box, Offset local) {
     }
     if (!p.paintsChild(child)) return false;
     final clip = p.describeApproximatePaintClip(child);
-    if (clip != null &&
-        !clip.contains(
-          MatrixUtils.transformPoint(box.getTransformTo(p), local),
-        )) {
-      return false;
+    if (clip != null) {
+      final at = MatrixUtils.transformPoint(box.getTransformTo(p), local);
+      if (!clip.contains(at)) return false;
+      if (p is RenderClipRRect && !inRoundCorners(clip.size, at)) return false;
     }
     child = p;
   }
