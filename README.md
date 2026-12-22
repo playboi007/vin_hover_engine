@@ -179,7 +179,7 @@ The prototype has known defects. Each one has a test in [test/known_defects_test
 - A target under an open dialog still gets hover. The same is true for list items that are scrolled out of view.
 - The smallest target wins, also when a larger one is on top of it.
 - A rotated target uses its outer box, not its real shape.
-- When the content scrolls under a still pointer, the result does not change until the pointer moves.
+- When the content scrolls under a still pointer, or a target is disabled there, the result does not change until the pointer moves.
 - When a target is removed, its recognizers get no exit.
 - An exception in a recognizer stops the event.
 - The cost grows with the number of targets. Use fewer than 100 targets for now.
