@@ -415,6 +415,24 @@ bool truthHit(TargetBox box, Offset g) {
       truthVisible(box, p);
 }
 
+class _HalfOval extends CustomClipper<Rect> {
+  @override
+  Rect getClip(Size size) => const Rect.fromLTWH(20, 10, 50, 70);
+  @override
+  bool shouldReclip(_HalfOval oldClipper) => false;
+}
+
+class _Diamond extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) => Path()
+    ..moveTo(50, 0)
+    ..lineTo(100, 50)
+    ..lineTo(50, 100)
+    ..lineTo(0, 50);
+  @override
+  bool shouldReclip(_Diamond oldClipper) => false;
+}
+
 void main() {
   testWidgets('size, reach, clips and view selection', (tester) async {
     final map = SpaceMap();
@@ -772,6 +790,82 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(map.debugSpaces, 0);
     expect(map.debugNodes, 0);
+  });
+
+  testWidgets('round clips cut off their corners', (tester) async {
+    const round = BorderRadius.all(Radius.circular(40));
+    const colors = [Color(0xFF2196F3), Color(0xFFFFFFFF)];
+    final clips = <String, Widget Function(Widget)>{
+      'oval': (child) => ClipOval(child: child),
+      'smaller oval': (child) => ClipOval(clipper: _HalfOval(), child: child),
+      'rrect': (child) => ClipRRect(borderRadius: round, child: child),
+      'superellipse': (child) =>
+          ClipRSuperellipse(borderRadius: round, child: child),
+      'path': (child) => ClipPath(clipper: _Diamond(), child: child),
+      'physical shape': (child) => PhysicalShape(
+        clipper: _Diamond(),
+        clipBehavior: Clip.antiAlias,
+        color: colors.first,
+        child: child,
+      ),
+      'physical model': (child) => PhysicalModel(
+        borderRadius: round,
+        clipBehavior: Clip.antiAlias,
+        color: colors.first,
+        child: child,
+      ),
+      'circle model': (child) => PhysicalModel(
+        shape: BoxShape.circle,
+        clipBehavior: Clip.antiAlias,
+        color: colors.first,
+        child: child,
+      ),
+    };
+    for (final MapEntry(key: name, value: clip) in clips.entries) {
+      final map = SpaceMap();
+      final page = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: page,
+          child: ColoredBox(
+            color: colors.last,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: clip(
+                TargetWidget(
+                  key: GlobalKey(),
+                  index: map,
+                  child: ColoredBox(
+                    color: colors.first,
+                    child: const SizedBox(width: 100, height: 100),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      map.refresh();
+      final boundary =
+          page.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await tester.runAsync(boundary.toImage);
+      final bytes = await tester.runAsync(image!.toByteData);
+      var inside = 0;
+      for (var y = 2; y < 100; y += 4) {
+        for (var x = 2; x < 100; x += 4) {
+          // A pixel on the edge has a mixed color.
+          final red = bytes!.getUint8((y * image.width + x) * 4);
+          if (red != 33 && red != 255) continue;
+          final hits = <SpatialHit>[];
+          map.hitTest(Offset(x + .5, y + .5), tester.view.viewId, hits.add);
+          expect(hits.isNotEmpty, red == 33, reason: '$name at $x, $y');
+          if (hits.isNotEmpty) inside++;
+        }
+      }
+      image.dispose();
+      expect(inside, inExclusiveRange(100, 620), reason: name);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('sliver ignore pointer blocks its targets', (tester) async {

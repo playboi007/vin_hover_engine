@@ -186,6 +186,10 @@ class HoverEngine {
     _map.remove(entry);
     if (_captured == entry) _captured = null;
     _stack = List.of(_stack)..remove(entry);
+    // With a `GlobalKey` the same entry comes back at another place.
+    entry
+      ..inside = false
+      ..covered = false;
   }
 
   /// Each paint of a target calls this. It is the only sign that a target moved

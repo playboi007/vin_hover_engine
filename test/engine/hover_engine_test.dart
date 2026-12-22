@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
-import '../support/engine_test.dart';
+import '../support/harness.dart';
 
 void main() {
   final engine = HoverEngine.instance;

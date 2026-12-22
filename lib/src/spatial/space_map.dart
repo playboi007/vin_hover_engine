@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 
+import 'clip_shape.dart';
 import 'rect_index.dart';
 
 /// A box that the engine can find.
@@ -351,7 +352,7 @@ class SpaceMap {
           local,
         );
       }
-      if (!clip.contains(point)) return false;
+      if (!clipContains(parent.object, clip, point)) return false;
     }
     return true;
   }

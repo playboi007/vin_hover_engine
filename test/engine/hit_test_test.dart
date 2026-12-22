@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
-import '../support/engine_test.dart';
+import '../support/harness.dart';
 
 Widget page(Widget child) => MaterialApp(home: Scaffold(body: child));
 
@@ -174,4 +175,141 @@ void main() {
     expect(r.samples.last.local, const Offset(-340, 310));
     HoverEngine.instance.release(r.entry!);
   });
+
+  engineTest('Something see-through does not cover a target', (tester) async {
+    Future<List<String>> eventsUnder(Widget top) async {
+      final probe = Recorder();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: HoverTarget(
+                  recognizers: [probe],
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              Positioned.fill(child: top),
+            ],
+          ),
+        ),
+      );
+      hover(const Offset(20, 20));
+      return probe.events;
+    }
+
+    const box = ColoredBox(color: Colors.blue);
+    expect(await eventsUnder(const MouseRegion(child: box)), isEmpty);
+    expect(
+      await eventsUnder(const MouseRegion(opaque: false, child: box)),
+      contains('sample'),
+      reason: 'also not covered by the content of the region',
+    );
+    expect(
+      await eventsUnder(const Listener(behavior: HitTestBehavior.translucent)),
+      contains('sample'),
+      reason: 'a translucent listener lets the pointer through',
+    );
+  });
+
+  engineTest('A custom render object can let the pointer through', (
+    tester,
+  ) async {
+    final probe = Recorder();
+    const box = ColoredBox(color: Colors.blue);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            HoverTarget(recognizers: [probe], child: box),
+            const _LetThrough(child: box),
+          ],
+        ),
+      ),
+    );
+    hover(const Offset(20, 20));
+    expect(probe.events, contains('enter'));
+  });
+
+  engineTest('A Flow decides its own paint order', (tester) async {
+    final first = Recorder();
+    final second = Recorder();
+    Widget box(Recorder probe) => HoverTarget(
+      recognizers: [probe],
+      child: const ColoredBox(
+        color: Colors.blue,
+        child: SizedBox(width: 100, height: 100),
+      ),
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Flow(
+          delegate: _LastChildFirst(),
+          children: [box(first), box(second)],
+        ),
+      ),
+    );
+    hover(const Offset(20, 20));
+    expect(first.events, contains('enter'), reason: 'it is painted last');
+    expect(second.events, isEmpty);
+  });
+
+  engineTest('A target that moves to another parent can enter again', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    final probe = Recorder();
+    Widget scene({required bool right}) {
+      final target = HoverTarget(
+        key: key,
+        recognizers: [probe],
+        child: const SizedBox(width: 100, height: 100),
+      );
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            Positioned(left: 0, child: right ? const SizedBox() : target),
+            Positioned(left: 300, child: right ? target : const SizedBox()),
+          ],
+        ),
+      );
+    }
+
+    await tester.pumpWidget(scene(right: false));
+    hover(const Offset(20, 20));
+    await tester.pumpWidget(scene(right: true));
+    hover(const Offset(320, 20));
+    expect(probe.events.where((e) => e == 'enter'), hasLength(2));
+  });
+}
+
+class _LastChildFirst extends FlowDelegate {
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    for (var i = context.childCount - 1; i >= 0; i--) {
+      context.paintChild(i);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LastChildFirst oldDelegate) => false;
+}
+
+class _LetThrough extends SingleChildRenderObjectWidget {
+  const _LetThrough({super.child});
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLetThrough();
+}
+
+class _RenderLetThrough extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    super.hitTest(result, position: position);
+    return false;
+  }
 }

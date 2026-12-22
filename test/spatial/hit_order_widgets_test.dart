@@ -53,12 +53,11 @@ Future<void> _check(
   final x = point.dx.floor();
   final y = point.dy.floor();
   final offset = (y * image!.width + x) * 4;
-  expect(bytes!.buffer.asUint8List().sublist(offset, offset + 4), [
-    33,
-    150,
-    243,
-    255,
-  ], reason: 'pixel at $point');
+  expect(
+    bytes!.buffer.asUint8List().sublist(offset, offset + 4),
+    [33, 150, 243, 255],
+    reason: 'pixel at $point',
+  );
   image.dispose();
   final path = HitTestResult();
   tester.binding.hitTestInView(path, point, tester.view.viewId);
