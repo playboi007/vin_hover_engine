@@ -63,7 +63,7 @@ Future<void> _measure(int count, Scene scene) async {
     x = (x + 7) % 200;
     GestureBinding.instance.handlePointerEvent(
       PointerHoverEvent(
-        position: Offset(x, 100),
+        position: Offset(x, 110),
         kind: PointerDeviceKind.mouse,
         timeStamp: Duration(microseconds: _clock.elapsedMicroseconds),
       ),

@@ -63,7 +63,7 @@ class TargetFinder {
       if (entry is! HoverTargetEntry ||
           // Something covers it here.
           hit.distance == 0 ||
-          hit.distance > entry.senseReach ||
+          hit.distance >= entry.senseReach ||
           isKnown(entry) ||
           _isHidden(hit, path, viewId)) {
         continue;
@@ -97,8 +97,8 @@ class TargetFinder {
   /// True when a target here is out of reach for Flutter: the pointer is only
   /// in its extended area, or outside one of its parents.
   bool needsPressPath(Offset position, int viewId) {
-    for (final hit in _hitsAt(position, viewId)) {
-      if (!hit.isOn || hit.target is! HoverTargetEntry) continue;
+    for (final hit in _hitsAt(position, viewId, onlyOn: true)) {
+      if (hit.target is! HoverTargetEntry) continue;
       if (hit.distance > 0 || !map.isInsideParents(hit.target, position)) {
         return true;
       }
@@ -108,10 +108,13 @@ class TargetFinder {
 
   /// The top target at this point. [normal] is what Flutter finds.
   HoverTargetEntry? topAt(Offset position, int viewId, HitTestResult normal) =>
-      _resolve(_hitsAt(position, viewId), normal).firstOrNull?.target
+      _resolve(
+            _hitsAt(position, viewId, onlyOn: true),
+            normal,
+          ).firstOrNull?.target
           as HoverTargetEntry?;
 
-  List<SpatialHit> _hitsAt(Offset position, int viewId) {
+  List<SpatialHit> _hitsAt(Offset position, int viewId, {bool onlyOn = false}) {
     if (positionsAreOld) {
       positionsAreOld = false;
       map.refresh();
@@ -120,7 +123,7 @@ class TargetFinder {
     map.hitTest(position, viewId, (hit) {
       final target = hit.target;
       if (target is! HoverTargetEntry || target.enabled) hits.add(hit);
-    });
+    }, onlyOn: onlyOn);
     return hits;
   }
 

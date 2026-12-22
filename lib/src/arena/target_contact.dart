@@ -337,7 +337,7 @@ class TargetContact {
 
   bool _senses(HoverRecognizer recognizer) =>
       isOn ||
-      recognizer.reach > 0 && _place.distance <= recognizer.reach ||
+      _place.distance < recognizer.reach ||
       recognizer.inRegion && _place.isInRegion;
 
   void _start(HoverRecognizerState state) {

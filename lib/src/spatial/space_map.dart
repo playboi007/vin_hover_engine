@@ -328,7 +328,14 @@ class SpaceMap {
 
   /// Calls [visit] for each target of the view that is at this point or senses
   /// it, in any order. It uses the positions of the last [refresh].
-  void hitTest(Offset global, int viewId, void Function(SpatialHit hit) visit) {
+  ///
+  /// With [onlyOn], targets that only sense the point do not count.
+  void hitTest(
+    Offset global,
+    int viewId,
+    void Function(SpatialHit hit) visit, {
+    bool onlyOn = false,
+  }) {
     for (final space in _spaces.values) {
       final bounds = space.globalBounds;
       if (global.dx < bounds.left ||
@@ -347,13 +354,13 @@ class SpaceMap {
         continue; // Flat, so nothing in it is visible.
       }
       space.index.query(point.dx, point.dy, (id) {
-        final hit = _exactHit(space.targets[id], global);
+        final hit = _exactHit(space.targets[id], global, onlyOn);
         if (hit != null) visit(hit);
       });
     }
   }
 
-  SpatialHit? _exactHit(_Target state, Offset global) {
+  SpatialHit? _exactHit(_Target state, Offset global, bool onlyOn) {
     final target = state.target;
     final box = target.box;
     if (!box.attached || !box.hasSize) return null;
@@ -365,17 +372,18 @@ class SpaceMap {
     final isOn =
         distance == 0 && box.size.contains(local) ||
         target.reach > 0 && distance <= target.reach;
-    if (!isOn && distance > target.senseReach || !_visible(state.node)) {
+    final reach = onlyOn ? 0.0 : target.senseReach;
+    if (!isOn && distance >= reach || !_visible(state.node)) {
       return null;
     }
     if (isOn && _insideClips(state.node, local, global)) {
       return SpatialHit(target, local, distance);
     }
-    if (target.senseReach <= 0) return null;
+    if (reach <= 0) return null;
     final part = _visiblePart(state.node, box.size);
     if (part == null) return null;
     final visible = distanceTo(part, local);
-    if (visible > target.senseReach) return null;
+    if (visible >= reach) return null;
     return SpatialHit(target, local, visible, isOn: false);
   }
 
