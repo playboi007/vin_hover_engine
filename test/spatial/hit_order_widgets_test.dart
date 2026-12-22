@@ -63,11 +63,7 @@ Future<void> _check(
   tester.binding.hitTestInView(path, point, tester.view.viewId);
   expect(isAbove(highBox, lowBox), isTrue, reason: 'high above low');
   expect(isAbove(lowBox, highBox), isFalse, reason: 'low below high');
-  expect(
-    isBlocked(lowBox, path, direct: true, isTarget: (_) => false),
-    isTrue,
-    reason: 'low blocked',
-  );
+  expect(isBlocked(lowBox, path, direct: true), isTrue, reason: 'low blocked');
 }
 
 void main() {

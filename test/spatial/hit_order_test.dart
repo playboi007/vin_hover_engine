@@ -39,10 +39,7 @@ void main() {
     expect(isAbove(upper, lower), isTrue);
     expect(isAbove(lower, upper), isFalse);
     expect(isAbove(upper, upper), isFalse);
-    expect(
-      isBlocked(lower, result, direct: true, isTarget: (_) => false),
-      isTrue,
-    );
+    expect(isBlocked(lower, result, direct: true), isTrue);
   });
 
   testWidgets('random stack order follows child list', (tester) async {
@@ -98,23 +95,9 @@ void main() {
     final lower = tester.renderObject(find.byKey(lowerKey));
     final upper = tester.renderObject(find.byKey(upperKey));
     final path = HitTestResult()..add(HitTestEntry(lower));
-    expect(
-      isBlocked(upper, path, direct: true, isTarget: (_) => false),
-      isFalse,
-    );
-    expect(
-      isBlocked(upper, path, direct: false, isTarget: (_) => false),
-      isTrue,
-    );
-    expect(
-      isBlocked(
-        upper,
-        path,
-        direct: false,
-        isTarget: (node) => identical(node, lower),
-      ),
-      isTrue,
-    );
+    expect(isBlocked(upper, path, direct: true), isFalse);
+    expect(isBlocked(upper, path, direct: false), isTrue);
+    expect(isBlocked(upper, path, direct: false), isTrue);
   });
 
   testWidgets('ancestors and descendants do not block', (tester) async {
@@ -134,21 +117,11 @@ void main() {
     expect(isAbove(b, a), isTrue);
     expect(isAbove(a, b), isFalse);
     expect(
-      isBlocked(
-        a,
-        HitTestResult()..add(HitTestEntry(b)),
-        direct: false,
-        isTarget: (_) => true,
-      ),
+      isBlocked(a, HitTestResult()..add(HitTestEntry(b)), direct: false),
       isFalse,
     );
     expect(
-      isBlocked(
-        b,
-        HitTestResult()..add(HitTestEntry(a)),
-        direct: false,
-        isTarget: (_) => true,
-      ),
+      isBlocked(b, HitTestResult()..add(HitTestEntry(a)), direct: false),
       isFalse,
     );
   });
@@ -229,10 +202,7 @@ void main() {
     );
     expect(isAbove(overlay, bottom), isTrue);
     expect(path.path.any((entry) => identical(entry.target, overlay)), isFalse);
-    expect(
-      isBlocked(bottom, path, direct: true, isTarget: (_) => false),
-      isFalse,
-    );
+    expect(isBlocked(bottom, path, direct: true), isFalse);
   });
   testWidgets('translucent listener does not block a direct hit', (
     tester,
@@ -267,10 +237,7 @@ void main() {
     );
     expect(path.path.any((entry) => identical(entry.target, listener)), isTrue);
     expect(isAbove(listener, bottom), isTrue);
-    expect(
-      isBlocked(bottom, path, direct: true, isTarget: (_) => false),
-      isFalse,
-    );
+    expect(isBlocked(bottom, path, direct: true), isFalse);
   });
   testWidgets('neighbours in a long list are compared fast', (tester) async {
     final parent = _CountingFlex(

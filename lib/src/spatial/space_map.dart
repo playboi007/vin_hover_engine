@@ -255,6 +255,32 @@ class SpaceMap {
     return _point(state!, global);
   }
 
+  /// True when the point is in the box of each parent. Flutter looks for a child
+  /// only there.
+  bool isInsideParents(SpatialTarget target, Offset global) {
+    for (var node = _targets[target]?.node.parent; node != null;) {
+      final box = node.object;
+      if (box is RenderBox && box.hasSize) {
+        final world = _world(node);
+        final values = world.storage;
+        final Offset local;
+        if (_is2d(world) && values[1] == 0 && values[4] == 0) {
+          local = Offset(
+            (global.dx - values[12]) / values[0],
+            (global.dy - values[13]) / values[5],
+          );
+        } else {
+          final inverse = _inverse(world);
+          if (inverse == null) return false;
+          local = MatrixUtils.transformPoint(inverse, global);
+        }
+        if (!box.size.contains(local)) return false;
+      }
+      node = node.parent;
+    }
+    return true;
+  }
+
   Offset? _point(_Target state, Offset global) {
     final inverse = _inverse(_world(state.node));
     if (inverse == null) return null;
