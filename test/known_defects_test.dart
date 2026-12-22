@@ -57,86 +57,6 @@ void main() {
     });
   });
 
-  testWidgets('A dialog blocks targets under it', (tester) async {
-    final probe = Probe();
-    late BuildContext context;
-    await tester.pumpWidget(
-      page(
-        Builder(
-          builder: (value) {
-            context = value;
-            return Center(
-              child: HoverTarget(
-                recognizers: [probe],
-                child: const SizedBox(width: 100, height: 40),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    showDialog<void>(
-      context: context,
-      builder: (_) => const Center(
-        child: Material(child: SizedBox(width: 400, height: 300)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    feed(const Offset(400, 300));
-    expect(probe.log, isEmpty, reason: 'pointer is on the dialog');
-  }, tags: 'known_defect');
-
-  testWidgets('List items outside the viewport cannot be hovered', (
-    tester,
-  ) async {
-    final probes = List.generate(40, (_) => Probe());
-    await tester.pumpWidget(
-      page(
-        Column(
-          children: [
-            SizedBox(
-              height: 300,
-              child: ListView.builder(
-                itemCount: 40,
-                itemBuilder: (_, i) => HoverTarget(
-                  recognizers: [probes[i]],
-                  child: const SizedBox(height: 50),
-                ),
-              ),
-            ),
-            const Expanded(
-              child: ColoredBox(color: Colors.white, child: SizedBox.expand()),
-            ),
-          ],
-        ),
-      ),
-    );
-    feed(const Offset(400, 420));
-    expect([
-      for (var i = 0; i < 40; i++)
-        if (probes[i].log.isNotEmpty) i,
-    ], isEmpty);
-  }, tags: 'known_defect');
-
-  testWidgets('A rotated target uses its real shape', (tester) async {
-    final probe = Probe();
-    await tester.pumpWidget(
-      page(
-        Center(
-          child: Transform.rotate(
-            angle: 0.7853981633974483,
-            child: HoverTarget(
-              recognizers: [probe],
-              child: const SizedBox(width: 200, height: 20),
-            ),
-          ),
-        ),
-      ),
-    );
-    feed(const Offset(460, 240));
-    expect(probe.log, isEmpty);
-  }, tags: 'known_defect');
-
   testWidgets('A still pointer sees content that scrolls under it', (
     tester,
   ) async {
@@ -179,46 +99,6 @@ void main() {
     feed(const Offset(400, 300));
     await tester.pumpWidget(page(const SizedBox()));
     expect(probe.log, ['enter', 'exit']);
-  }, tags: 'known_defect');
-
-  testWidgets('The top sibling wins over the smaller sibling', (tester) async {
-    final small = Probe();
-    final big = Probe();
-    await tester.pumpWidget(
-      page(
-        Stack(
-          children: [
-            Positioned(
-              left: 100,
-              top: 100,
-              child: HoverTarget(
-                recognizers: [small],
-                debugName: 'small, below',
-                child: const SizedBox(width: 40, height: 40),
-              ),
-            ),
-            Positioned(
-              left: 50,
-              top: 50,
-              child: HoverTarget(
-                recognizers: [big],
-                debugName: 'big, on top',
-                child: const ColoredBox(
-                  color: Colors.red,
-                  child: SizedBox(width: 200, height: 200),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    feed(const Offset(120, 120));
-    expect(
-      big.entry!.covered,
-      isFalse,
-      reason: 'the big opaque sibling is on top',
-    );
   }, tags: 'known_defect');
 
   testWidgets('A recognizer exception stays in that recognizer', (

@@ -3,78 +3,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
-class Recorder extends HoverRecognizer {
-  final events = <String>[];
-  final samples = <HoverContext>[];
-  final buttons = <PointerEvent>[];
-  bool ticking = false;
-  int ticks = 0;
-
-  @override
-  bool get wantsTicks => ticking;
-  @override
-  void onEnter(HoverContext c) => events.add('enter');
-  @override
-  void onExit(HoverContext c) => events.add('exit');
-  @override
-  void onSample(HoverContext c) {
-    events.add('sample');
-    samples.add(c);
-  }
-
-  @override
-  void onButton(PointerEvent event, HoverContext c) => buttons.add(event);
-  @override
-  void onTick(HoverContext c) => ticks++;
-}
+import '../support/engine_test.dart';
 
 void main() {
   final engine = HoverEngine.instance;
-  late double time;
-  late double Function() oldClock;
-  late double oldRadius;
-  late int? oldDevice;
-  late bool oldBinding;
 
-  setUp(() {
-    oldClock = engine.clock;
-    oldRadius = engine.dwellRadius;
-    oldDevice = engine.exclusiveDevice;
-    oldBinding = engine.bindingTapActive;
-    time = 1000;
-    engine.clock = () => time;
-    engine.dwellRadius = 6;
-    engine.exclusiveDevice = null;
-    engine.bindingTapActive = false;
-    engine.ingest(const PointerHoverEvent(position: Offset(10000, 10000)));
-    engine.ingest(const PointerRemovedEvent());
-    addTearDown(() {
-      engine.clock = oldClock;
-      engine.dwellRadius = oldRadius;
-      engine.exclusiveDevice = oldDevice;
-      engine.bindingTapActive = oldBinding;
-    });
-  });
-
-  Future<void> mount(WidgetTester tester, Widget child) async {
-    await tester.pumpWidget(
-      Directionality(textDirection: TextDirection.ltr, child: child),
-    );
-  }
-
-  void engineTest(String name, Future<void> Function(WidgetTester) body) {
-    testWidgets(name, (tester) async {
-      try {
-        await body(tester);
-      } finally {
-        engine.exclusiveDevice = null;
-        engine.ingest(const PointerRemovedEvent());
-        time += 2;
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
-      }
-    });
-  }
+  Future<void> mount(WidgetTester tester, Widget child) => tester.pumpWidget(
+    Directionality(textDirection: TextDirection.ltr, child: child),
+  );
 
   Widget target(Recorder r, {Widget? child}) => Align(
     alignment: Alignment.topLeft,
@@ -84,14 +20,6 @@ void main() {
         recognizers: [r],
         child: child ?? const SizedBox(width: 100, height: 100),
       ),
-    ),
-  );
-
-  void hover(Offset position, {int device = 1}) => engine.ingest(
-    PointerHoverEvent(
-      position: position,
-      device: device,
-      timeStamp: Duration(microseconds: (time * 1000000).round()),
     ),
   );
 

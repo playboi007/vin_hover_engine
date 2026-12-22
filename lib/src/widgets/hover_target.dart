@@ -88,6 +88,12 @@ class RenderHoverTarget extends RenderProxyBox {
   }
 
   @override
+  void paint(PaintingContext context, Offset offset) {
+    HoverEngine.instance.markMoved(_entry);
+    super.paint(context, offset);
+  }
+
+  @override
   void detach() {
     HoverEngine.instance.unregister(_entry);
     super.detach();
