@@ -290,13 +290,14 @@ await tester.pump(const Duration(milliseconds: 350)); // DwellStarted
 
 ## Speed
 
-The time with 10,000 targets, in a release build on an Apple M1. Each value is the median of 60 samples and includes Flutter's own mouse check.
+The time with 10,000 targets, in a release build on an Apple M1 on battery power. Each value is the median of 60 samples and includes Flutter's own mouse check.
 
 | Case | macOS | Chrome, JavaScript | Chrome, WebAssembly |
 | --- | --- | --- | --- |
-| One pointer event | 0.11 ms | 0.17 ms | 0.10 ms |
-| After a frame: a list with 1,000 rows scrolled | 0.38 ms | 0.69 ms | 0.46 ms |
-| After a frame: all targets moved in one layer | 2.2 ms | 3.9 ms | 1.9 ms |
+| One pointer event | 0.20 ms | 0.34 ms | 0.19 ms |
+| One pointer event, 50 targets near the pointer have a glow and a dwell | 0.30 ms | 0.50 ms | 0.25 ms |
+| After a frame: a list with 1,000 rows of 10 targets scrolled | 0.44 ms | 0.91 ms | 0.58 ms |
+| After a frame: all targets moved in one layer | 2.5 ms | 4.5 ms | 1.9 ms |
 
 One frame at 60 Hz has 16.7 ms. To measure it on your computer, run [example/lib/benchmark_main.dart](example/lib/benchmark_main.dart).
 
