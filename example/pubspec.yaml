@@ -1,0 +1,22 @@
+name: vin_hover_engine_example
+description: "Demo app for vin_hover_engine."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.10.0-290.4.beta
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  vin_hover_engine:
+    path: ../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,6 @@
+tags:
+  # Correct behaviour that the engine does not have yet. Remove the tag from a
+  # test when the engine passes it. To run them:
+  #   flutter test --run-skipped --tags known_defect
+  known_defect:
+    skip: "Known defect: the engine does not do this correctly yet"
