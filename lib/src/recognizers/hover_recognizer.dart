@@ -46,8 +46,8 @@ enum HoverEnd {
 /// The recognizers of a target compete:
 ///
 /// * Only the target on top can start something. So a button protects its card.
-/// * A recognizer votes for a time when it wants the target. The first one gets
-///   it. At the same time, the higher [rank] wins.
+/// * A recognizer votes for a time when it wants the target. The earliest one
+///   gets it. At the same time, the higher [rank] wins.
 /// * The winner is the owner until it ends. Only a recognizer with [after] can
 ///   follow it. When the owner ends and the pointer is still on the target,
 ///   nobody starts again before the pointer moves.
@@ -61,7 +61,8 @@ abstract class HoverRecognizer {
   /// type. For example a link that follows a dwell: `Link(after: Dwell)`.
   final Type? after;
 
-  /// The higher rank wins when two recognizers want the target now.
+  /// The higher rank wins when two recognizers want the target at the same
+  /// time.
   int get rank => 0;
 
   /// It never owns the target. It is active while the pointer is in its reach.
@@ -79,7 +80,8 @@ abstract class HoverRecognizer {
 
 /// When a recognizer wants the target.
 class HoverVote {
-  /// Wants the target at the engine time [at]. A time in the past is now.
+  /// Wants the target at the engine time [at]. With a time in the past it gets
+  /// the target at once, but an earlier time of another recognizer goes first.
   ///
   /// The progress goes from 0 to 1 between [from] and [at]. Until [hold],
   /// recognizers with a lower rank must wait.

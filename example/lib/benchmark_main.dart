@@ -29,6 +29,10 @@ enum Scene {
 
   /// Everything is in one layer, so each scroll paints all targets again.
   oneLayer,
+
+  /// Rows again, and each target has a state, a dwell and an approach of 60
+  /// pixels. So about 50 targets react to each event.
+  glowing,
 }
 
 const _samples = 60;
@@ -59,7 +63,7 @@ Future<void> _measure(int count, Scene scene) async {
     x = (x + 7) % 200;
     GestureBinding.instance.handlePointerEvent(
       PointerHoverEvent(
-        position: Offset(x, 50),
+        position: Offset(x, 100),
         kind: PointerDeviceKind.mouse,
         timeStamp: Duration(microseconds: _clock.elapsedMicroseconds),
       ),
@@ -144,14 +148,17 @@ class _Page extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const box = SizedBox(width: 20, height: 20);
+    final target = scene == Scene.glowing
+        ? HoverTarget(
+            recognizers: const [Approach(60), Dwell()],
+            builder: (_, _, child) => child!,
+            child: box,
+          )
+        : const HoverTarget(child: box);
     final rows = [
       for (var i = 0; i < count; i += 10)
-        Row(
-          children: [
-            for (var j = 0; j < 10; j++)
-              const HoverTarget(child: SizedBox(width: 20, height: 20)),
-          ],
-        ),
+        Row(children: [for (var j = 0; j < 10; j++) target]),
     ];
     return MaterialApp(
       home: Scaffold(
@@ -161,7 +168,7 @@ class _Page extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (final row in rows)
-                scene == Scene.rows ? RepaintBoundary(child: row) : row,
+                scene == Scene.oneLayer ? row : RepaintBoundary(child: row),
             ],
           ),
         ),

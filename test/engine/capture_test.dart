@@ -750,6 +750,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(build(withChild: true));
+    hover(const Offset(400, 50));
     engine.capture(r.entry!);
     r.phases.clear();
     await tester.pumpWidget(build(withChild: false));

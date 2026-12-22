@@ -6,11 +6,23 @@ import '../input/motion.dart';
 import 'hover_target_entry.dart';
 import 'target_finder.dart';
 
+typedef SessionKey = ({bool isTouch, int id});
+
 /// Everything the engine knows about one pointer.
 class PointerSession {
-  PointerSession(this.device);
+  PointerSession(this.key);
 
-  int device;
+  PointerSession.of(PointerEvent event) : this(keyOf(event));
+
+  /// A finger is known by its pointer, because all fingers can have the same
+  /// device. A mouse has a new pointer for each press.
+  static SessionKey keyOf(PointerEvent event) =>
+      event.kind == PointerDeviceKind.touch
+      ? (isTouch: true, id: event.pointer)
+      : (isTouch: false, id: event.device);
+
+  SessionKey key;
+  int device = 0;
   int viewId = 0;
   PointerDeviceKind kind = PointerDeviceKind.unknown;
 

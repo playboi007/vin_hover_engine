@@ -37,8 +37,8 @@ class TargetContact {
   HoverRecognizerState? _owner;
   double _ownedSince = 0;
 
-  /// The capture ends together with the owner.
-  bool _ownsCapture = false;
+  /// The capture that ends together with the owner.
+  PointerCapture? _capture;
 
   /// Nobody can start before the next movement of the pointer. The value is the
   /// `PointerSession.rests` of that moment.
@@ -119,9 +119,9 @@ class TargetContact {
     _isChanged = false;
     if (_closedAt != session.rests) _closedAt = null;
 
-    if (_owner case final owner? when !_ownsCapture) {
+    if (_owner case final owner? when _capture == null) {
       if (!_ask(owner, () => owner.keeps(_context), false)) {
-        _endOwner(HoverEnd.finished);
+        _endOwner(_context.inside ? HoverEnd.finished : HoverEnd.exited);
       }
     }
     for (final state in _states) {
@@ -159,9 +159,10 @@ class TargetContact {
     }
   }
 
-  void captureEnded(HoverEnd reason) {
-    if (_ownsCapture) {
-      _ownsCapture = false;
+  void captureEnded(PointerCapture capture, HoverEnd reason) {
+    // The next owner can have its own capture already.
+    if (identical(capture, _capture)) {
+      _capture = null;
       _endOwner(reason);
     }
     for (final state in List.of(_states)) {
@@ -224,8 +225,12 @@ class TargetContact {
       'Only the recognizer that owns the target can capture the pointer.',
     );
     if (!identical(state, _owner)) return;
-    _engine.capture(entry, session: session, hold: hold, cursor: cursor);
-    _ownsCapture = true;
+    _capture = _engine.capture(
+      entry,
+      session: session,
+      hold: hold,
+      cursor: cursor,
+    );
   }
 
   void emit(HoverEvent event) => _engine.send(entry, event);
@@ -254,7 +259,7 @@ class TargetContact {
     if (session.kind != PointerDeviceKind.touch && _isPressed) return false;
     // A captured pointer has other work, but the owner of the capture can have
     // a recognizer after it.
-    return _ownsCapture || _context.isTop && !_context.isCaptured;
+    return _capture != null || _context.isTop && !_context.isCaptured;
   }
 
   HoverRecognizerState? _nextOwner() {
@@ -312,8 +317,8 @@ class TargetContact {
     _owner = null;
     _ownedSince = 0;
     _refresh();
-    if (_ownsCapture) {
-      _ownsCapture = false;
+    if (_capture != null) {
+      _capture = null;
       _engine.release(entry, session: session, reason: reason);
     }
     // Without this, the same rest starts it again at once.

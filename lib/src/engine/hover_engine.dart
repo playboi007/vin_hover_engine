@@ -83,10 +83,10 @@ class HoverEngine {
     void Function(HitTestResult result, Offset position, int viewId) value,
   ) => _finder.flutterHitTest = value;
 
-  final Map<int, PointerSession> _sessions = {};
+  final Map<SessionKey, PointerSession> _sessions = {};
 
   /// The session of the last event. It stays here after its end.
-  PointerSession _last = PointerSession(0);
+  PointerSession _last = PointerSession(_noKey);
 
   /// One clock for all devices, because Flutter has one.
   final ClockOffset _eventClock = ClockOffset();
@@ -128,7 +128,7 @@ class HoverEngine {
       _captures.clear();
       _guard?.dispose();
       _guard = null;
-      _last = PointerSession(0);
+      _last = PointerSession(_noKey);
       _eventClock.reset();
       _lastEventT = -1;
     }
@@ -176,7 +176,7 @@ class HoverEngine {
 
   /// See `HoverController.capture`. A recognizer captures its own [session].
   @internal
-  void capture(
+  PointerCapture capture(
     HoverTargetEntry entry, {
     PointerSession? session,
     bool hold = true,
@@ -185,18 +185,18 @@ class HoverEngine {
     for (final old in _captures) {
       if (!identical(old.capture!.owner, entry)) continue;
       if (session != null && !identical(session, old)) continue;
-      old.capture!.hold = hold;
-      return;
+      return old.capture!..hold = hold;
     }
     session ??= entry.contacts.where((c) => c.isOn).lastOrNull?.session;
-    session ??= _sessions[_last.device] ?? _sessions.values.lastOrNull;
+    session ??= _sessions[_last.key] ?? _sessions.values.lastOrNull;
     if (session == null) {
-      session = PointerSession(_noDevice)..isAway = true;
-      _sessions[_noDevice] = session;
+      session = PointerSession(_noKey)..isAway = true;
+      _sessions[_noKey] = session;
     }
     _endCapture(session, HoverEnd.replaced);
-    _sessions[session.device] = session;
-    session.capture = PointerCapture(entry, hold: hold, cursor: cursor);
+    _sessions[session.key] = session;
+    final capture = PointerCapture(entry, hold: hold, cursor: cursor);
+    session.capture = capture;
     _captures.add(session);
     _guard ??= _CaptureGuard(this);
 
@@ -207,6 +207,7 @@ class HoverEngine {
       GestureBinding.instance.cancelPointer(down);
     }
     _lookSoon(session);
+    return capture;
   }
 
   @internal
@@ -223,20 +224,21 @@ class HoverEngine {
     }
   }
 
-  static const _noDevice = -0x7fffffff;
+  /// Not a real pointer.
+  static const SessionKey _noKey = (isTouch: true, id: -1);
   final Set<int> _ownCancels = {};
 
   /// Ends of captures that the recognizers do not know yet.
-  final List<(HoverTargetEntry, HoverEnd, PointerSession)> _ends = [];
+  final List<(PointerCapture, HoverEnd, PointerSession)> _ends = [];
 
   void _endCapture(PointerSession session, HoverEnd reason) {
     final capture = session.capture;
     if (capture == null) return;
     session.capture = null;
     _captures.remove(session);
-    _ends.add((capture.owner, reason, session));
+    _ends.add((capture, reason, session));
     if (session.isAway) {
-      _sessions.remove(session.device);
+      _sessions.remove(session.key);
       _needsLook.add(session);
     }
     if (_captures.isEmpty) {
@@ -364,7 +366,7 @@ class HoverEngine {
       if (capture.hold) return;
       _endCapture(session, HoverEnd.pointerLeft);
     }
-    _sessions.remove(session.device);
+    _sessions.remove(session.key);
     _needsLook.add(session);
   }
 
@@ -376,7 +378,7 @@ class HoverEngine {
         if (session.down == e.pointer) return session;
       }
     }
-    final session = _sessions[e.device];
+    final session = _sessions[PointerSession.keyOf(e)];
     if (session != null || e is PointerRemovedEvent) return session;
     for (final waiting in _captures) {
       if (waiting.isAway) return waiting;
@@ -405,16 +407,19 @@ class HoverEngine {
       e.timeStamp.inMicroseconds / Duration.microsecondsPerSecond,
       arrival,
     );
-    final session = _sessionOf(e) ?? PointerSession(e.device);
-    if (session.device != e.device) {
-      _sessions.remove(session.device);
-      session.device = e.device;
+    final session = _sessionOf(e) ?? PointerSession.of(e);
+    final key = PointerSession.keyOf(e);
+    if (session.key != key) {
+      // A capture waited for the next pointer.
+      _sessions.remove(session.key);
+      session.key = key;
     }
-    _sessions[e.device] = session;
+    _sessions[key] = session;
     final isNew = session.position == null || session.isAway;
     session
       ..isAway = false
       ..kind = e.kind
+      ..device = e.device
       ..viewId = e.viewId
       ..position = e.position
       ..movedAt = time;
@@ -609,12 +614,17 @@ class HoverEngine {
     // chain stops there.
     final ends = List.of(_ends);
     _ends.clear();
-    for (final (entry, reason, session) in ends) {
+    for (final (capture, reason, session) in ends) {
+      final entry = capture.owner;
       _changed.add(entry);
-      final contact = session.contacts[entry];
-      // A capture can end before its first look.
-      if (contact == null) continue;
-      contact.captureEnded(reason);
+      var contact = session.contacts[entry];
+      if (contact == null) {
+        // It ended before its first look, or no pointer came.
+        final place = _capturedPlace(session, entry);
+        contact = TargetContact(entry, session, place)
+          ..place(place, isOn: false, isTop: false, since: now);
+      }
+      contact.captureEnded(capture, reason);
       contact.emit(CaptureEnded(contact.context, reason));
     }
   }
@@ -681,7 +691,7 @@ class HoverEngine {
   /// Tells the targets where the pointer is, and what time it is.
   void _update(PointerSession session, double since) {
     var places = session.places;
-    if (session.capture case final capture?) {
+    if (session.capture case final capture? when session.position != null) {
       places = [_capturedPlace(session, capture.owner)];
     }
     final before = session.contacts;
