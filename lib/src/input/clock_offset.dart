@@ -21,8 +21,8 @@ class ClockOffset {
   /// A delay that is longer than usual by this many seconds is late.
   final double jump;
 
-  /// Two events with one timestamp are normal, because browsers round. When
-  /// they arrive further apart than this, the source has no real clock.
+  /// Some events with one timestamp are normal, because browsers round. When
+  /// they arrive over a longer time than this, the source has no real clock.
   static const _sameTimestampSpread = 0.004;
 
   final Float64List _delays;
@@ -31,6 +31,9 @@ class ClockOffset {
   double _offset = 0;
 
   double _source = double.nan;
+
+  /// Arrival of the first event with the timestamp [_source].
+  double _sourceSince = double.nan;
   double _arrival = double.negativeInfinity;
   double _result = double.negativeInfinity;
 
@@ -51,8 +54,11 @@ class ClockOffset {
       );
     }
     final delay = arrival - source;
-    final noClock =
-        source == _source && arrival - _arrival > _sameTimestampSpread;
+    if (source != _source) {
+      _source = source;
+      _sourceSince = arrival;
+    }
+    final noClock = arrival - _sourceSince > _sameTimestampSpread;
 
     if (_length == 0 || noClock) {
       _startAgain(delay);
@@ -65,7 +71,6 @@ class ClockOffset {
       _startAgain(delay);
     }
 
-    _source = source;
     _arrival = arrival;
     final time = source + _offset;
     if (time > _result) _result = time < arrival ? time : arrival;

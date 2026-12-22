@@ -138,7 +138,12 @@ class HoverEngine {
   HoverTargetEntry? _captured;
 
   final ClockOffset _eventClock = ClockOffset();
-  final MotionTracker _motion = MotionTracker();
+
+  /// One history for each device, so a finger does not change the speed of the
+  /// mouse. The clock is the same for all of them.
+  final Map<int, MotionTracker> _motions = {};
+  MotionTracker _motion = MotionTracker();
+  int? _device;
   Offset? _global;
   PointerDeviceKind? _kind;
   double _lastEventT = -1;
@@ -204,6 +209,8 @@ class HoverEngine {
     }
 
     if (e is PointerRemovedEvent) {
+      _motions.remove(e.device);
+      if (e.device != _device) return;
       _global = null;
       _updateStack();
       requestTicks();
@@ -243,12 +250,14 @@ class HoverEngine {
     if (arrival < _lastEventT) {
       // Only a replaced [clock] can go back.
       _eventClock.reset();
-      _motion.reset();
+      _motions.clear();
     }
     final time = _eventClock.toEngine(
       e.timeStamp.inMicroseconds / Duration.microsecondsPerSecond,
       arrival,
     );
+    _device = e.device;
+    _motion = _motions[e.device] ??= MotionTracker();
     _motion.add(e.position, time);
     _speed = _motion.speedAt(time);
     _lastEventT = arrival;

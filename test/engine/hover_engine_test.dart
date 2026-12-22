@@ -230,6 +230,50 @@ void main() {
     expect(r.samples.last.stillFor, closeTo(0.6 - 0.472, 0.001));
   });
 
+  engineTest('each device has its own motion', (tester) async {
+    final r = Recorder();
+    await mount(
+      tester,
+      HoverTarget(recognizers: [r], child: const SizedBox.expand()),
+    );
+    for (var i = 0; i < 40; i++) {
+      time += 0.008;
+      hover(Offset(i * 8.0, 0));
+    }
+    expect(r.samples.last.speed, greaterThan(900));
+    hover(const Offset(400, 400), device: 2);
+    expect(r.samples.last.speed, 0, reason: 'device 2 did not move yet');
+    time += 0.008;
+    hover(const Offset(320, 0));
+    expect(r.samples.last.speed, closeTo(1000, 100), reason: 'device 1 again');
+  });
+
+  engineTest('a pointer that comes back starts with no speed', (tester) async {
+    final r = Recorder();
+    await mount(
+      tester,
+      HoverTarget(recognizers: [r], child: const SizedBox.expand()),
+    );
+    for (var i = 0; i < 40; i++) {
+      time += 0.008;
+      hover(Offset(i * 8.0, 0));
+    }
+    engine.ingest(const PointerRemovedEvent(device: 1));
+    time += 0.008;
+    hover(const Offset(700, 500));
+    expect(r.samples.last.speed, 0);
+  });
+
+  engineTest('removing another device keeps the hover', (tester) async {
+    final r = Recorder();
+    await mount(tester, target(r));
+    hover(const Offset(120, 120));
+    engine.ingest(const PointerRemovedEvent(device: 2));
+    expect(r.events, ['enter', 'sample']);
+    engine.ingest(const PointerRemovedEvent(device: 1));
+    expect(r.events, ['enter', 'sample', 'exit']);
+  });
+
   engineTest('disabled subtree does not cover parent', (tester) async {
     final parent = Recorder();
     final child = Recorder();

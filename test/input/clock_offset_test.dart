@@ -78,9 +78,17 @@ void main() {
   });
 
   test('events without a real timestamp follow their arrival', () {
-    final clock = ClockOffset();
-    for (var i = 0; i < 100; i++) {
-      expect(clock.toEngine(0, i * 0.016), i * 0.016);
+    // The step is the time between two events: a widget test, and a fast mouse.
+    for (final step in [0.016, 0.001]) {
+      final clock = ClockOffset();
+      for (var i = 0; i < 500; i++) {
+        final arrival = i * step;
+        expect(
+          clock.toEngine(0, arrival),
+          closeTo(arrival, 0.0041),
+          reason: 'event $i, step $step',
+        );
+      }
     }
   });
 
