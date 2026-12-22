@@ -3,6 +3,7 @@ Pod::Spec.new do |s|
   s.version          = '0.0.1'
   s.summary          = 'The macOS side of the vin_hover_engine Flutter plugin.'
   s.homepage         = 'https://github.com/playboi007/vin_hover_engine'
+  s.license          = { :type => 'MIT', :file => '../LICENSE' }
   s.author           = 'playboi007'
   s.source           = { :path => '.' }
   s.source_files     = 'vin_hover_engine/Sources/vin_hover_engine/**/*'

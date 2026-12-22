@@ -11,6 +11,7 @@
 [![CI][ci-shield]][ci-url]
 [![Flutter][flutter-shield]][flutter-url]
 [![Status][status-shield]][status]
+[![License: MIT][license-shield]][license-url]
 
 </div>
 
@@ -26,6 +27,7 @@
     <li><a href="#limits">Limits</a></li>
     <li><a href="#example-app">Example app</a></li>
     <li><a href="#development">Development</a></li>
+    <li><a href="#license">License</a></li>
   </ol>
 </details>
 
@@ -209,6 +211,10 @@ flutter test --run-skipped --tags known_defect       # the open defects
 
 The full tests, the browser tests and the builds run on GitHub Actions for each pull request.
 
+## License
+
+MIT. See [LICENSE](LICENSE).
+
 <p align="right"><a href="#readme-top">back to top</a></p>
 
 [status]: #status
@@ -217,3 +223,5 @@ The full tests, the browser tests and the builds run on GitHub Actions for each 
 [flutter-shield]: https://img.shields.io/badge/Flutter-%E2%89%A53.38-02569B?logo=flutter&logoColor=white
 [flutter-url]: https://flutter.dev
 [status-shield]: https://img.shields.io/badge/status-prototype-orange
+[license-shield]: https://img.shields.io/badge/license-MIT-green
+[license-url]: LICENSE
