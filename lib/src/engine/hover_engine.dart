@@ -153,11 +153,16 @@ class HoverEngine {
   /// It takes the pointer that is on the target, or else the last used one. When
   /// there is no pointer, it waits for the next one.
   ///
-  /// With [hold], the capture waits when the pointer leaves the window.
-  /// Without it, the capture ends there. The Escape key, a removed or disabled
+  /// The mouse shows the [cursor] until the end of the capture. With [hold], the
+  /// capture waits when the pointer leaves the window. Without it, the capture
+  /// ends there. The Escape key, a removed or disabled
   /// target, a cancelled pointer and an app that goes to the back always end
   /// it. See [HoverRecognizer.onCaptureEnd].
-  void capture(HoverTargetEntry entry, {bool hold = true}) {
+  void capture(
+    HoverTargetEntry entry, {
+    bool hold = true,
+    MouseCursor cursor = MouseCursor.defer,
+  }) {
     var session = _captures
         .where((s) => identical(s.capture!.owner, entry))
         .firstOrNull;
@@ -173,7 +178,7 @@ class HoverEngine {
     }
     _endCapture(session, HoverCaptureEnd.replaced);
     _sessions[session.device] = session;
-    session.capture = PointerCapture(entry, hold: hold);
+    session.capture = PointerCapture(entry, hold: hold, cursor: cursor);
     _captures.add(session);
     _guard ??= _CaptureGuard(this);
 
@@ -224,12 +229,18 @@ class HoverEngine {
     }
   });
 
-  /// The pointer of this event has an owner. Flutter widgets do not get it.
+  /// The capture of the pointer at this position. [event] is the event that
+  /// Flutter handles now, if there is one.
   @internal
-  bool isCaptured(PointerEvent? event, Offset position, int viewId) {
-    if (_captures.isEmpty) return false;
-    if (event != null) return _sessionOf(event)?.capture != null;
-    return _captures.any((s) => s.position == position && s.viewId == viewId);
+  PointerCapture? captureAt(PointerEvent? event, Offset position, int viewId) {
+    if (_captures.isEmpty) return null;
+    if (event != null) return _sessionOf(event)?.capture;
+    for (final session in _captures) {
+      if (session.position == position && session.viewId == viewId) {
+        return session.capture;
+      }
+    }
+    return null;
   }
 
   // ── Input ──────────────────────────────────────────────────

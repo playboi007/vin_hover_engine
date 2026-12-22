@@ -124,56 +124,45 @@ class _MorphSurfaceState extends State<MorphSurface> {
       child: HoverTarget(
         debugName: 'morph surface',
         recognizers: [r],
-        child: MouseRegion(
-          cursor: phase == MorphPhase.linked
-              ? SystemMouseCursors.grabbing
-              : MouseCursor.defer,
-          child: ClipRRect(
-            borderRadius: radius,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                HoverEnabled(
-                  enabled: backActive,
-                  child: IgnorePointer(
-                    ignoring: !backActive,
-                    child: RepaintBoundary(key: _backKey, child: widget.back),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              HoverEnabled(
+                enabled: backActive,
+                child: IgnorePointer(
+                  ignoring: !backActive,
+                  child: RepaintBoundary(key: _backKey, child: widget.back),
+                ),
+              ),
+              HoverEnabled(
+                enabled: showFront,
+                child: IgnorePointer(
+                  ignoring: !showFront,
+                  child: Opacity(
+                    opacity: showFront ? 1 : 0,
+                    child: RepaintBoundary(key: _frontKey, child: widget.front),
                   ),
                 ),
-                HoverEnabled(
-                  enabled: showFront,
-                  child: IgnorePointer(
-                    ignoring: !showFront,
-                    child: Opacity(
-                      opacity: showFront ? 1 : 0,
-                      child: RepaintBoundary(
-                        key: _frontKey,
-                        child: widget.front,
-                      ),
+              ),
+              if (painting)
+                IgnorePointer(
+                  child: CustomPaint(
+                    painter: MorphWavePainter(
+                      snapshot: snap,
+                      origin: r.origin,
+                      t: Curves.easeInOut.transform(r.morph),
+                      band: r.config.band,
                     ),
                   ),
                 ),
-                if (painting)
-                  IgnorePointer(
-                    child: CustomPaint(
-                      painter: MorphWavePainter(
-                        snapshot: snap,
-                        origin: r.origin,
-                        t: Curves.easeInOut.transform(r.morph),
-                        band: r.config.band,
-                      ),
-                    ),
-                  ),
-                if (phase == MorphPhase.revealed && r.link > 0)
-                  IgnorePointer(
-                    child: CustomPaint(
-                      painter: LinkRingPainter(r.local, r.link),
-                    ),
-                  ),
-                if (phase == MorphPhase.linked)
-                  _LinkPlaceholder(radius: radius),
-              ],
-            ),
+              if (phase == MorphPhase.revealed && r.link > 0)
+                IgnorePointer(
+                  child: CustomPaint(painter: LinkRingPainter(r.local, r.link)),
+                ),
+              if (phase == MorphPhase.linked) _LinkPlaceholder(radius: radius),
+            ],
           ),
         ),
       ),

@@ -55,8 +55,10 @@ mixin HoverBindingMixin on WidgetsBinding {
     var normal = result;
     if (event is PointerSignalEvent || event is PointerPanZoomStartEvent) {
       // A scroll goes to what is really under the pointer.
-    } else if (_engine.isCaptured(event, position, viewId)) {
-      result.add(HitTestEntry<HitTestTarget>(this));
+    } else if (_engine.captureAt(event, position, viewId) case final capture?) {
+      result
+        ..add(HitTestEntry<HitTestTarget>(capture))
+        ..add(HitTestEntry<HitTestTarget>(this));
       return;
     } else if (_engine.needsPressPath(position, viewId)) {
       normal = HitTestResult();

@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 
 import '../input/motion.dart';
 import 'hover_recognizer.dart';
@@ -35,10 +36,16 @@ class PointerSession {
 }
 
 /// One target owns one pointer.
-class PointerCapture {
-  PointerCapture(this.owner, {required this.hold});
+///
+/// Flutter finds only this object at the pointer. So no widget gets it, and the
+/// cursor stays the same everywhere.
+class PointerCapture extends MouseTrackerAnnotation implements HitTestTarget {
+  PointerCapture(this.owner, {required this.hold, required super.cursor});
   final HoverTargetEntry owner;
 
   /// Wait when the pointer leaves the window.
   bool hold;
+
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {}
 }
