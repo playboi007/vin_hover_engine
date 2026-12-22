@@ -39,10 +39,12 @@ mixin HoverBindingMixin on WidgetsBinding {
     _event = event;
     try {
       super.handlePointerEvent(event);
-      // Flutter does not dispatch the events of a cancelled pointer.
       if (identical(_event, event)) {
+        // Flutter did not dispatch it.
         _event = null;
-        _engine.ingest(event);
+        if (!resamplingEnabled || !_engine.comesLater(event)) {
+          _engine.ingest(event);
+        }
       }
     } finally {
       _event = outer;
@@ -72,12 +74,10 @@ mixin HoverBindingMixin on WidgetsBinding {
 
   @override
   void dispatchEvent(PointerEvent event, HitTestResult? hitTestResult) {
-    if (identical(_event, event)) {
-      _event = null;
-      final path = identical(hitTestResult, _result) ? _normal : null;
-      _result = _normal = null;
-      _engine.ingest(event, path: path);
-    }
+    if (identical(_event, event)) _event = null;
+    final path = identical(hitTestResult, _result) ? _normal : null;
+    _result = _normal = null;
+    _engine.ingest(event, path: path);
     super.dispatchEvent(event, hitTestResult);
   }
 }

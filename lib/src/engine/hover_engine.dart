@@ -131,6 +131,7 @@ class HoverEngine {
 
   void _afterPaint(Duration _) {
     _positionsAreOld = true;
+    if (_entries.isEmpty) _ticker?.stop();
     if (_sessions.isEmpty) return;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _round(() => _needsLook.addAll(_sessions.values));
@@ -243,12 +244,25 @@ class HoverEngine {
     return null;
   }
 
+  /// With resampling, Flutter dispatches a touch later, as another event. But it
+  /// does not dispatch the events of a pointer that it cancelled, and a capture
+  /// cancels its pointer. So a captured finger comes at once.
+  @internal
+  bool comesLater(PointerEvent e) =>
+      e.kind == PointerDeviceKind.touch &&
+      (e is PointerCancelEvent && _ownCancels.contains(e.pointer) ||
+          captureAt(e, e.position, e.viewId) == null);
+
   // ── Input ──────────────────────────────────────────────────
 
   /// Handles one event. [path] is what Flutter finds at its position, when the
   /// caller knows it already.
   void ingest(PointerEvent e, {@internal HitTestResult? path}) {
     if (exclusiveDevice != null && e.device != exclusiveDevice) return;
+    if (_mustNotLook) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => ingest(e));
+      return;
+    }
     if (e is PointerSignalEvent ||
         e is PointerPanZoomStartEvent ||
         e is PointerPanZoomUpdateEvent ||
@@ -433,8 +447,7 @@ class HoverEngine {
   /// Looks now, or after the frame when Flutter builds or paints one.
   void _lookSoon(PointerSession session) {
     _needsLook.add(session);
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.persistentCallbacks) {
+    if (_mustNotLook) {
       SchedulerBinding.instance.addPostFrameCallback((_) => _round(() {}));
     } else {
       _round(() {});
@@ -656,6 +669,7 @@ class HoverEngine {
   // ── Clock ──────────────────────────────────────────────────
 
   void requestTicks() {
+    if (_entries.isEmpty) return;
     final ticker = _ticker ??= Ticker(_tick, debugLabel: 'HoverEngine');
     if (!ticker.isActive) ticker.start();
   }

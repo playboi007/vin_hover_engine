@@ -997,7 +997,8 @@ void main() {
       );
       final box = controlKey.currentContext!.findRenderObject()! as RenderBox;
       final point = kind == 'link'
-          ? tester.getRect(find.byType(RichText).last).center
+          ? tester.getRect(find.byType(RichText).last).centerRight -
+                const Offset(5, 0)
           : box.localToGlobal(const Offset(140, 25));
       await tester.tapAt(point);
       await tester.pump();
@@ -1120,6 +1121,155 @@ void main() {
       },
     );
   }
+
+  engineTest('an area with a normal cursor does not block', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      page(
+        Stack(
+          children: [
+            const Positioned.fill(
+              child: MouseRegion(cursor: SystemMouseCursors.basic),
+            ),
+            Positioned(
+              left: 100,
+              top: 100,
+              child: tapTarget(
+                reach: 20,
+                onTap: () => taps++,
+                width: 40,
+                height: 40,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.tapAt(const Offset(90, 120));
+    expect(taps, 1);
+  });
+
+  engineTest('a press beside a round target reaches it', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      page(
+        Center(
+          child: HoverTarget(
+            pressReach: 10,
+            child: ClipOval(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => taps++,
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Beside the corner of the box, where the oval has nothing.
+    await tester.tapAt(const Offset(377, 277));
+    expect(taps, 1);
+  });
+
+  engineTest('the top one of two equal targets wins', (tester) async {
+    final taps = <String>[];
+    Widget box(String name) => tapTarget(
+      reach: 10,
+      onTap: () => taps.add(name),
+      width: 40,
+      height: 40,
+    );
+    await tester.pumpWidget(
+      page(Center(child: Stack(children: [box('low'), box('high')]))),
+    );
+    await tester.tapAt(const Offset(375, 300));
+    expect(taps, ['high']);
+  });
+
+  engineTest('a press outside a rotated parent reaches the child', (
+    tester,
+  ) async {
+    var taps = 0;
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: Transform.rotate(
+            angle: 0.785,
+            child: SizedBox(
+              width: 300,
+              height: 300,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: -40,
+                    top: 130,
+                    child: HoverTarget(
+                      key: key,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => taps++,
+                        child: const SizedBox(width: 40, height: 40),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final box = key.currentContext!.findRenderObject()! as RenderBox;
+    await tester.tapAt(box.localToGlobal(const Offset(20, 20)));
+    expect(taps, 1);
+  });
+
+  engineTest('a hit test during a build uses no positions', (tester) async {
+    HitTestResult? path;
+    Widget build({required bool look}) => page(
+      Builder(
+        builder: (context) {
+          if (look) {
+            path = HitTestResult();
+            tester.binding.hitTestInView(
+              path!,
+              const Offset(375, 300),
+              tester.view.viewId,
+            );
+          }
+          return Center(
+            child: tapTarget(reach: 10, onTap: () {}, width: 40, height: 40),
+          );
+        },
+      ),
+    );
+    await tester.pumpWidget(build(look: false));
+    await tester.pumpWidget(build(look: true));
+    bool hasListener(HitTestResult path) => path.path.any(
+      (e) => identical(
+        e.target,
+        tester.renderObject(
+          find.descendant(
+            of: find.byType(HoverTarget),
+            matching: find.byType(Listener),
+          ),
+        ),
+      ),
+    );
+    expect(hasListener(path!), isFalse);
+    path = HitTestResult();
+    tester.binding.hitTestInView(
+      path!,
+      const Offset(375, 300),
+      tester.view.viewId,
+    );
+    expect(hasListener(path!), isTrue);
+  });
 }
 
 class SpecialEntry extends BoxHitTestEntry {

@@ -9,6 +9,17 @@ class Thrower extends HoverRecognizer {
   void onSample(HoverContext c) => throw StateError('recognizer bug');
 }
 
+/// Writes to a list that several recorders share.
+class Named extends Recorder {
+  Named(this.name, this.log);
+  final String name;
+  final List<String> log;
+  @override
+  void onEnter(HoverContext c) => log.add('enter $name');
+  @override
+  void onExit(HoverContext c) => log.add('exit $name');
+}
+
 Widget page(Widget child) => MaterialApp(home: Scaffold(body: child));
 
 void main() {
@@ -107,5 +118,33 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     expect(button.enterExit, ['enter', 'exit']);
     expect(card.entry!.covered, isFalse);
+  });
+
+  engineTest('Enter goes from outside in, exit from inside out', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await tester.pumpWidget(
+      page(
+        Center(
+          child: HoverTarget(
+            recognizers: [Named('card', log)],
+            child: SizedBox(
+              width: 200,
+              height: 200,
+              child: Center(
+                child: HoverTarget(
+                  recognizers: [Named('button', log)],
+                  child: const SizedBox(width: 50, height: 50),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    hover(const Offset(400, 300));
+    hover(const Offset(10, 10));
+    expect(log, ['enter card', 'enter button', 'exit button', 'exit card']);
   });
 }

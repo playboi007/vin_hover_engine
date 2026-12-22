@@ -63,6 +63,31 @@ class PhaseRecorder extends Recorder {
     phases.add(SchedulerBinding.instance.schedulerPhase);
     super.onExit(c);
   }
+
+  @override
+  void onCaptureEnd(HoverCaptureEnd reason, HoverContext c) {
+    phases.add(SchedulerBinding.instance.schedulerPhase);
+    super.onCaptureEnd(reason, c);
+  }
+}
+
+/// Releases its capture when its widget goes away.
+class ReleaseOnDispose extends StatefulWidget {
+  const ReleaseOnDispose(this.recorder, {super.key});
+  final Recorder recorder;
+  @override
+  State<ReleaseOnDispose> createState() => _ReleaseOnDisposeState();
+}
+
+class _ReleaseOnDisposeState extends State<ReleaseOnDispose> {
+  @override
+  void dispose() {
+    engine.release(widget.recorder.entry!);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
 }
 
 class ActionRecorder extends Recorder {
@@ -663,6 +688,74 @@ void main() {
     expect(cursor(), SystemMouseCursors.click);
     expect(hovers, 1);
     await mouse.removePointer();
+  });
+
+  engineTest('unheld capture stays while the pointer is in the window', (
+    tester,
+  ) async {
+    final r = Recorder();
+    await tester.pumpWidget(scene(r));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: inside);
+    engine.capture(r.entry!, hold: false);
+    await mouse.moveTo(outside);
+    expect(r.ends, isEmpty);
+    expect(engine.captured, same(r.entry));
+  });
+
+  engineTest('capture takes the pointer that is on the target', (tester) async {
+    final r = Recorder();
+    await tester.pumpWidget(scene(r));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: inside);
+    final finger = await tester.startGesture(outside, pointer: 9);
+    engine.capture(r.entry!);
+    final before = r.samples.length;
+    await finger.moveTo(outside + const Offset(30, 0));
+    expect(r.samples, hasLength(before));
+    await mouse.moveTo(outside);
+    expect(r.samples.last.device, 1);
+    await finger.up();
+  });
+
+  engineTest('Flutter cancels a pointer by its id only', (tester) async {
+    final r = Recorder();
+    await tester.pumpWidget(scene(r));
+    final mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      pointer: 42,
+    );
+    await mouse.addPointer(location: inside);
+    engine.capture(r.entry!);
+    await mouse.down(inside);
+    // This event has the device 0 and the position (0, 0).
+    tester.binding.cancelPointer(42);
+    await tester.pump();
+    expect(r.ends, [HoverCaptureEnd.canceled]);
+    expect(r.buttons.last, isA<PointerCancelEvent>());
+  });
+
+  engineTest('a release in dispose calls nobody during the build', (
+    tester,
+  ) async {
+    final r = PhaseRecorder();
+    Widget build({required bool withChild}) => MaterialApp(
+      home: Column(
+        children: [
+          HoverTarget(
+            recognizers: [r],
+            child: const SizedBox(width: 100, height: 100),
+          ),
+          if (withChild) ReleaseOnDispose(r),
+        ],
+      ),
+    );
+    await tester.pumpWidget(build(withChild: true));
+    engine.capture(r.entry!);
+    r.phases.clear();
+    await tester.pumpWidget(build(withChild: false));
+    expect(r.ends, [HoverCaptureEnd.released]);
+    expect(r.phases, isNot(contains(SchedulerPhase.persistentCallbacks)));
   });
 }
 
