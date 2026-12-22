@@ -28,17 +28,27 @@ class HoverTarget extends SingleChildRenderObjectWidget {
   const HoverTarget({
     super.key,
     this.recognizers = const [],
+    this.pressReach = 0,
     this.debugName = 'target',
     super.child,
   });
 
   final List<HoverRecognizer> recognizers;
+
+  /// How far outside its box the target still gets the pointer, in logical
+  /// pixels. In this area a press goes to the child, for example a small icon
+  /// that is easy to click.
+  ///
+  /// Another widget that is really under the pointer always wins. This needs
+  /// `HoverBinding` or `HoverBindingMixin`.
+  final double pressReach;
   final String debugName;
 
   @override
   RenderHoverTarget createRenderObject(BuildContext context) =>
       RenderHoverTarget(
         recognizers: recognizers,
+        pressReach: pressReach,
         debugName: debugName,
         enabled: HoverEnabled.of(context),
       );
@@ -50,6 +60,7 @@ class HoverTarget extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..recognizers = recognizers
+      ..pressReach = pressReach
       ..debugName = debugName
       ..enabled = HoverEnabled.of(context);
   }
@@ -58,10 +69,13 @@ class HoverTarget extends SingleChildRenderObjectWidget {
 class RenderHoverTarget extends RenderProxyBox {
   RenderHoverTarget({
     required List<HoverRecognizer> recognizers,
+    required double pressReach,
     required String debugName,
     required bool enabled,
   }) {
-    _entry = HoverTargetEntry(this, debugName: debugName)..enabled = enabled;
+    _entry = HoverTargetEntry(this, debugName: debugName)
+      ..enabled = enabled
+      ..reach = pressReach;
     this.recognizers = recognizers;
   }
 
@@ -76,6 +90,12 @@ class RenderHoverTarget extends RenderProxyBox {
     for (final r in value) {
       r.entry = _entry;
     }
+  }
+
+  set pressReach(double value) {
+    if (value == _entry.pressReach) return;
+    _entry.reach = value;
+    HoverEngine.instance.markMoved(_entry);
   }
 
   set debugName(String value) => _entry.debugName = value;

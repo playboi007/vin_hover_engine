@@ -17,16 +17,21 @@ bool isAbove(RenderObject a, RenderObject b) {
 /// [direct] is true when the pointer is inside the box of the target. When it
 /// is only in the extended area, everything that reacts to a press goes first,
 /// because a direct hit always wins against an extended hit.
-/// [isTarget] tells which render objects are hover targets.
 bool isBlocked(
   RenderObject target,
   HitTestResult path, {
   required bool direct,
-  required bool Function(RenderObject) isTarget,
 }) {
+  var hasLink = false;
   for (final entry in path.path) {
     final other = entry.target;
-    if (other is! RenderObject) continue;
+    if (other is! RenderObject) {
+      // The next entry is the paragraph with this text.
+      hasLink = other is TextSpan && other.recognizer != null;
+      continue;
+    }
+    final isLink = hasLink;
+    hasLink = false;
     final split = _Split.of(other, target);
     if (split == null) continue;
     if (split.isNested) {
@@ -35,11 +40,7 @@ bool isBlocked(
       if (direct) return false;
       continue;
     }
-    if (!direct &&
-        (isTarget(other) ||
-            (other is RenderPointerListener && other.onPointerDown != null))) {
-      return true;
-    }
+    if (!direct && (isLink || _reactsToPress(other))) return true;
     if (other is RenderProxyBoxWithHitTestBehavior &&
         other.behavior == HitTestBehavior.translucent) {
       continue;
@@ -49,10 +50,19 @@ bool isBlocked(
     // stops there, so what is in the path is the top one.
     if (split.parent is! RenderFlow && !split.isAAbove) continue;
     // A custom render object can let the pointer go through to what is below.
-    return !path.path.any((e) => _isInside(e.target, target));
+    return !path.path.any((e) => isInside(e.target, target));
   }
   return false;
 }
+
+bool _reactsToPress(RenderObject object) => switch (object) {
+  RenderPointerListener() => object.onPointerDown != null,
+  // Some widgets, for example a slider, handle the press in their own render
+  // object. They always show a special cursor.
+  RenderMouseRegion(:final cursor) =>
+    cursor != MouseCursor.defer && cursor != SystemMouseCursors.basic,
+  _ => false,
+};
 
 /// `MouseRegion(opaque: false)` lets the pointer go through, together with
 /// everything in it.
@@ -145,7 +155,7 @@ bool _isLater(RenderObject parent, RenderObject x, RenderObject y) {
 }
 
 /// True when [object] is [ancestor] or in it.
-bool _isInside(Object object, RenderObject ancestor) {
+bool isInside(Object object, RenderObject ancestor) {
   if (object is! RenderObject || object.depth < ancestor.depth) return false;
   RenderObject? node = object;
   while (node != null && node.depth > ancestor.depth) {

@@ -11,8 +11,15 @@ class Recorder extends HoverRecognizer {
   final events = <String>[];
   final samples = <HoverContext>[];
   final buttons = <PointerEvent>[];
+  final ends = <HoverCaptureEnd>[];
   bool ticking = false;
   int ticks = 0;
+
+  /// The events without the samples.
+  List<String> get enterExit => [
+    for (final e in events)
+      if (e != 'sample') e,
+  ];
 
   @override
   bool get wantsTicks => ticking;
@@ -30,6 +37,8 @@ class Recorder extends HoverRecognizer {
   void onButton(PointerEvent event, HoverContext c) => buttons.add(event);
   @override
   void onTick(HoverContext c) => ticks++;
+  @override
+  void onCaptureEnd(HoverCaptureEnd reason, HoverContext c) => ends.add(reason);
 }
 
 /// A mouse move at the present [time].
@@ -56,7 +65,7 @@ void engineTest(String name, Future<void> Function(WidgetTester) body) {
       ..clock = (() => time)
       ..dwellRadius = 6
       ..exclusiveDevice = null
-      ..bindingTapActive = false
+      ..bindingTapActive = tester.binding is HoverBindingMixin
       ..ingest(const PointerHoverEvent(position: Offset(10000, 10000)))
       ..ingest(const PointerRemovedEvent());
     time += 1; // The ticker of these two events stops at the first frame.
@@ -64,6 +73,9 @@ void engineTest(String name, Future<void> Function(WidgetTester) body) {
       await body(tester);
     } finally {
       engine.exclusiveDevice = null;
+      while (engine.captured != null) {
+        engine.release(engine.captured!);
+      }
       for (final device in [0, 1, 2]) {
         engine.ingest(PointerRemovedEvent(device: device));
       }

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:vin_hover_engine/vin_hover_engine.dart';
@@ -212,9 +213,8 @@ void main() {
     expect(rig.morph.history.length, phases);
     expect(rig.morph.phase, MorphPhase.idle);
 
-    // A jitter inside the dwell radius is still a still pointer. It also makes
-    // the engine see that the hidden unlink icon no longer covers the card, so
-    // only the disarm rule can stop a new dwell here.
+    // A jitter inside the dwell radius is still a still pointer. So only the
+    // disarm rule can stop a new dwell here.
     await rig.jumpTo(rig.position + const Offset(2, 0));
     await rig.advance(3);
     expect(rig.morph.history.length, phases);
@@ -255,5 +255,19 @@ void main() {
       rig.tester.getTopLeft(find.byType(RawImage)),
       const Offset(260, 720) - grab,
     );
+  });
+
+  _morphTest('Escape ends the link, and the card turns back', (rig) async {
+    await rig.moveTo(rig.frontSpot);
+    await rig.advanceUntil(MorphPhase.capturing, limit: 0.5);
+    await rig.capture();
+    await rig.advanceUntil(MorphPhase.revealed);
+    await rig.advanceUntil(MorphPhase.linked);
+    await rig.moveTo(const Offset(700, 80));
+
+    await rig.tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(HoverEngine.instance.captured, isNull);
+    await rig.advanceUntil(MorphPhase.idle);
+    expect(rig.morph.drops, isEmpty);
   });
 }

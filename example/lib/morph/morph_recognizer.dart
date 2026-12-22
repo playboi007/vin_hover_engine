@@ -161,6 +161,12 @@ class MorphRecognizer extends HoverRecognizer with ChangeNotifier {
     if (_phase == MorphPhase.linked && event is PointerUpEvent) _drop();
   }
 
+  /// For example the Escape key.
+  @override
+  void onCaptureEnd(HoverCaptureEnd reason, HoverContext c) {
+    if (reason != HoverCaptureEnd.released) unlink();
+  }
+
   @override
   void onTick(HoverContext c) {
     final now = c.now;
@@ -250,7 +256,9 @@ class MorphRecognizer extends HoverRecognizer with ChangeNotifier {
     grab = local;
     linkGlobal = c.global;
     _setPhase(MorphPhase.linked);
-    if (entry != null) _engine.capture(entry!);
+    if (entry != null) {
+      _engine.capture(entry!, cursor: SystemMouseCursors.grabbing);
+    }
   }
 
   void _drop() {
