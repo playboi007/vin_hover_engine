@@ -1,0 +1,104 @@
+name: Flutter CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 3.38.0 is the oldest Flutter that the package supports.
+  test:
+    name: Test, Flutter ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: 3.38.0
+            version: 3.38.0
+          - label: stable
+            version: ''
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.version }}
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter pub get
+        working-directory: example
+      - name: Check formatting
+        if: matrix.label == '3.38.0'
+        run: dart format --output=none --set-exit-if-changed lib test example/lib example/test
+      - name: Analyze on the oldest Flutter
+        if: matrix.label == '3.38.0'
+        run: flutter analyze --no-pub
+      - name: Analyze on stable Flutter
+        if: matrix.label == 'stable'
+        # Flutter 3.38 needs the original Material import, and newer versions
+        # mark it as deprecated. Allow only that message.
+        run: |
+          dart analyze --format=machine > "$RUNNER_TEMP/analysis.txt" || status=$?
+          cat "$RUNNER_TEMP/analysis.txt"
+          if [[ ${status:-0} -gt 1 ]]; then exit "$status"; fi
+          awk -F'|' 'NF && !($1 == "INFO" && $3 == "DEPRECATED_MEMBER_USE" && index($8, "package:flutter/material.dart") && index($8, "package:material_ui/material_ui.dart")) { failed = 1 } END { exit failed }' "$RUNNER_TEMP/analysis.txt"
+      - name: Package tests
+        run: flutter test --no-pub
+      - name: Example tests
+        run: flutter test --no-pub
+        working-directory: example
+
+  browser:
+    name: Chrome tests and web build, Flutter 3.38.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.38.0
+          cache: true
+      - run: flutter pub get
+      - run: flutter pub get
+        working-directory: example
+      - name: Package tests in Chrome
+        run: flutter test --no-pub --platform chrome
+      - run: flutter build web --release --no-pub
+        working-directory: example
+
+  macos:
+    name: macOS build, Flutter ${{ matrix.label }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: 3.38.0
+            version: 3.38.0
+          - label: stable
+            version: ''
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.version }}
+          cache: true
+      - run: flutter pub get
+        working-directory: example
+      - run: flutter build macos --debug --no-pub
+        working-directory: example
