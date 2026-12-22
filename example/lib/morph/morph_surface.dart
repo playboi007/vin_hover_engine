@@ -6,19 +6,19 @@ import 'package:flutter/scheduler.dart';
 
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
+import 'morph_controller.dart';
 import 'morph_painters.dart';
-import 'morph_recognizer.dart';
 
-/// Draws a [MorphRecognizer]. It has no input logic of its own.
+/// Draws a [MorphController]. It has no input logic of its own.
 class MorphSurface extends StatefulWidget {
   const MorphSurface({
     super.key,
-    required this.recognizer,
+    required this.controller,
     required this.front,
     required this.back,
   });
 
-  final MorphRecognizer recognizer;
+  final MorphController controller;
   final Widget front;
   final Widget back;
 
@@ -31,42 +31,42 @@ class _MorphSurfaceState extends State<MorphSurface> {
   final _backKey = GlobalKey();
   final _portal = OverlayPortalController();
 
-  MorphRecognizer get _r => widget.recognizer;
+  MorphController get _morph => widget.controller;
 
   @override
   void initState() {
     super.initState();
-    _attach(widget.recognizer);
+    _attach(widget.controller);
   }
 
   @override
   void didUpdateWidget(MorphSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.recognizer != widget.recognizer) {
-      _detach(oldWidget.recognizer);
-      _attach(widget.recognizer);
+    if (oldWidget.controller != widget.controller) {
+      _detach(oldWidget.controller);
+      _attach(widget.controller);
     }
   }
 
   @override
   void dispose() {
-    _detach(widget.recognizer);
+    _detach(widget.controller);
     super.dispose();
   }
 
-  void _attach(MorphRecognizer r) {
-    r.snapshotProvider = _snapshot;
-    r.addListener(_onChange);
-  }
+  void _attach(MorphController morph) => morph
+    ..snapshotProvider = _snapshot
+    ..addListener(_onChange);
 
-  void _detach(MorphRecognizer r) {
-    r.removeListener(_onChange);
-    if (r.snapshotProvider == _snapshot) r.snapshotProvider = null;
+  void _detach(MorphController morph) {
+    morph.removeListener(_onChange);
+    if (morph.snapshotProvider == _snapshot) morph.snapshotProvider = null;
   }
 
   void _onChange() {
     if (!mounted) return;
-    final needOverlay = _r.phase == MorphPhase.linked || _r.drops.isNotEmpty;
+    final needOverlay =
+        _morph.phase == MorphPhase.linked || _morph.drops.isNotEmpty;
     if (needOverlay && !_portal.isShowing) {
       _portal.show();
     } else if (!needOverlay && _portal.isShowing) {
@@ -95,7 +95,7 @@ class _MorphSurfaceState extends State<MorphSurface> {
     final backFuture = back.toImage(pixelRatio: ratio);
     final a = await frontFuture;
     final b = await backFuture;
-    final cell = _r.config.cellSize;
+    final cell = _morph.config.cellSize;
     return MorphSnapshot(
       front: a,
       back: b,
@@ -107,23 +107,22 @@ class _MorphSurfaceState extends State<MorphSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final r = _r;
-    final radius = BorderRadius.circular(r.config.borderRadius);
-    final phase = r.phase;
-    final showFront =
-        phase != MorphPhase.revealed && phase != MorphPhase.linked;
+    final morph = _morph;
+    final radius = BorderRadius.circular(morph.config.borderRadius);
+    final phase = morph.phase;
+    final frontActive =
+        phase == MorphPhase.idle || phase == MorphPhase.capturing;
     final backActive = phase == MorphPhase.revealed;
-    final snap = r.snapshot;
-    final painting =
-        (phase == MorphPhase.morphing || phase == MorphPhase.unmorphing) &&
-        snap != null;
+    final showFront = !backActive && phase != MorphPhase.linked;
+    final snap = morph.snapshot;
 
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _buildOverlay,
       child: HoverTarget(
         debugName: 'morph surface',
-        recognizers: [r],
+        controller: morph.hover,
+        recognizers: morph.recognizers,
         child: ClipRRect(
           borderRadius: radius,
           child: Stack(
@@ -137,29 +136,36 @@ class _MorphSurfaceState extends State<MorphSurface> {
                 ),
               ),
               HoverEnabled(
-                enabled: showFront,
+                enabled: frontActive,
                 child: IgnorePointer(
-                  ignoring: !showFront,
+                  ignoring: !frontActive,
                   child: Opacity(
                     opacity: showFront ? 1 : 0,
                     child: RepaintBoundary(key: _frontKey, child: widget.front),
                   ),
                 ),
               ),
-              if (painting)
+              if (snap != null &&
+                  (phase == MorphPhase.morphing ||
+                      phase == MorphPhase.unmorphing))
                 IgnorePointer(
                   child: CustomPaint(
                     painter: MorphWavePainter(
                       snapshot: snap,
-                      origin: r.origin,
-                      t: Curves.easeInOut.transform(r.morph),
-                      band: r.config.band,
+                      origin: morph.origin,
+                      morph: morph.morph,
+                      band: morph.config.band,
                     ),
                   ),
                 ),
-              if (phase == MorphPhase.revealed && r.link > 0)
+              if (phase == MorphPhase.revealed)
                 IgnorePointer(
-                  child: CustomPaint(painter: LinkRingPainter(r.local, r.link)),
+                  child: CustomPaint(
+                    painter: LinkRingPainter(
+                      morph.hover.state,
+                      morph.hover.progress<Link>(),
+                    ),
+                  ),
                 ),
               if (phase == MorphPhase.linked) _LinkPlaceholder(radius: radius),
             ],
@@ -170,44 +176,40 @@ class _MorphSurfaceState extends State<MorphSurface> {
   }
 
   Widget _buildOverlay(BuildContext context) {
-    final r = _r;
-    final radius = BorderRadius.circular(r.config.borderRadius);
-    final snap = r.snapshot;
-    final pixelAmount = ((r.speed - 150) / 1500).clamp(0.0, 1.0);
+    final morph = _morph;
+    final radius = BorderRadius.circular(morph.config.borderRadius);
+    final snap = morph.snapshot;
 
     return IgnorePointer(
       child: Stack(
         children: [
-          for (final d in r.drops)
-            Positioned(
-              left: d.topLeft.dx,
-              top: d.topLeft.dy,
-              width: d.size.width,
-              height: d.size.height,
+          for (final drop in morph.drops)
+            Positioned.fromRect(
+              rect: drop.topLeft & drop.size,
               child: _CardShell(
                 radius: radius,
                 lifted: false,
                 child: RawImage(
-                  image: d.image,
+                  image: drop.image,
                   fit: BoxFit.fill,
                   filterQuality: FilterQuality.medium,
                 ),
               ),
             ),
-          if (r.phase == MorphPhase.linked && snap != null)
-            Positioned(
-              left: r.linkGlobal.dx - r.grab.dx,
-              top: r.linkGlobal.dy - r.grab.dy,
-              width: snap.size.width,
-              height: snap.size.height,
-              child: _CardShell(
-                radius: radius,
-                lifted: true,
-                child: CustomPaint(
-                  painter: FloatingCardPainter(
-                    snap.back,
-                    snap.backGrid,
-                    pixelAmount,
+          if (morph.phase == MorphPhase.linked && snap != null)
+            ValueListenableBuilder(
+              valueListenable: morph.hover.state,
+              builder: (_, state, _) => Positioned.fromRect(
+                rect: (state.global - morph.grab) & snap.size,
+                child: _CardShell(
+                  radius: radius,
+                  lifted: true,
+                  child: CustomPaint(
+                    painter: FloatingCardPainter(
+                      snap.back,
+                      snap.backGrid,
+                      ((state.speed - 150) / 1500).clamp(0.0, 1.0),
+                    ),
                   ),
                 ),
               ),

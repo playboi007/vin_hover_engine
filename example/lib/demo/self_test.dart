@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:vin_hover_engine/vin_hover_engine.dart';
 
-import '../morph/morph_recognizer.dart';
+import '../morph/morph_controller.dart';
 
 class SelfTestResult {
   const SelfTestResult(this.name, this.passed, this.detail);
@@ -19,12 +19,12 @@ class SelfTestResult {
 /// the binding tap, the engine, the hit test and the real buttons.
 class MorphSelfTest {
   MorphSelfTest({
-    required this.recognizer,
+    required this.morph,
     required this.linkButtonKey,
     required this.unlinkButtonKey,
   });
 
-  final MorphRecognizer recognizer;
+  final MorphController morph;
   final GlobalKey linkButtonKey;
   final GlobalKey unlinkButtonKey;
 
@@ -37,7 +37,7 @@ class MorphSelfTest {
   Duration get _stamp => Duration(microseconds: (_engine.now * 1e6).round());
 
   Future<void> run(void Function(SelfTestResult) report) async {
-    recognizer.reset();
+    morph.stop();
     final linkAt = _centerOf(linkButtonKey);
     if (linkAt == null) {
       report(
@@ -65,28 +65,25 @@ class MorphSelfTest {
       // 1. The link button starts the sequence.
       await _moveTo(linkAt);
       await _click();
-      final started = await _waitFor(
-        () => recognizer.phase != MorphPhase.idle,
-        0.5,
-      );
+      final started = await _waitFor(() => morph.phase != MorphPhase.idle, 0.5);
       report(
         SelfTestResult(
           'Link button starts the morph',
           started,
-          'Phase: ${recognizer.phase.name}',
+          'Phase: ${morph.phase.name}',
         ),
       );
       if (!started) return;
 
       final revealed = await _waitFor(
-        () => recognizer.phase == MorphPhase.revealed,
+        () => morph.phase == MorphPhase.revealed,
         3,
       );
       report(
         SelfTestResult(
           'Back widget is shown',
           revealed,
-          'Phase: ${recognizer.phase.name}',
+          'Phase: ${morph.phase.name}',
         ),
       );
       if (!revealed) return;
@@ -103,47 +100,44 @@ class MorphSelfTest {
         );
         return;
       }
-      final mark = recognizer.history.length;
+      final mark = morph.history.length;
       await _moveTo(unlinkAt);
       await _click();
       final stopped = await _waitFor(
         () =>
-            recognizer.phase == MorphPhase.unmorphing ||
-            recognizer.phase == MorphPhase.idle,
+            morph.phase == MorphPhase.unmorphing ||
+            morph.phase == MorphPhase.idle,
         0.3,
       );
-      final linked = recognizer.history.skip(mark).contains(MorphPhase.linked);
+      final linked = morph.history.skip(mark).contains(MorphPhase.linked);
       report(
         SelfTestResult(
           'Unlink icon stops the link',
           stopped && !linked,
-          'Phase: ${recognizer.phase.name}. Linked during test: $linked',
+          'Phase: ${morph.phase.name}. Linked during test: $linked',
         ),
       );
 
-      final front = await _waitFor(
-        () => recognizer.phase == MorphPhase.idle,
-        2,
-      );
+      final front = await _waitFor(() => morph.phase == MorphPhase.idle, 2);
       report(
         SelfTestResult(
           'Card goes back to the front widget',
           front,
-          'Phase: ${recognizer.phase.name}',
+          'Phase: ${morph.phase.name}',
         ),
       );
 
       // 3. The pointer stays still. The dwell must not start a new morph.
-      final mark2 = recognizer.history.length;
+      final mark2 = morph.history.length;
       await Future<void>.delayed(const Duration(milliseconds: 1200));
-      final quiet = recognizer.history.length == mark2;
+      final quiet = morph.history.length == mark2;
       report(
         SelfTestResult(
           'No new morph while the pointer stays still',
           quiet,
           quiet
-              ? 'Phase: ${recognizer.phase.name}'
-              : 'New phases: ${recognizer.history.skip(mark2).map((p) => p.name).join(', ')}',
+              ? 'Phase: ${morph.phase.name}'
+              : 'New phases: ${morph.history.skip(mark2).map((p) => p.name).join(', ')}',
         ),
       );
     } finally {

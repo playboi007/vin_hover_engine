@@ -1,35 +1,31 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/animation.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'package:vin_hover_engine/vin_hover_engine.dart';
 
 class MorphConfig {
   const MorphConfig({
-    this.dwellTime = 0.35,
-    this.abruptStopFactor = 2.0,
-    this.morphTime = 0.7,
-    this.linkDelay = 0.15,
-    this.linkTime = 0.7,
+    this.dwellTime = const Duration(milliseconds: 350),
+    this.morphTime = const Duration(milliseconds: 700),
+    this.linkDelay = const Duration(milliseconds: 150),
+    this.linkTime = const Duration(milliseconds: 700),
     this.cellSize = 10,
     this.band = 70,
     this.borderRadius = 18,
   });
 
-  /// Seconds of stillness before the morph starts.
-  final double dwellTime;
+  /// How long the pointer rests before the morph starts.
+  final Duration dwellTime;
+  final Duration morphTime;
 
-  /// Dwell multiplier after an abrupt stop (possible trackpad finger lift).
-  final double abruptStopFactor;
+  /// The time between the end of the morph and the start of the link ring.
+  final Duration linkDelay;
 
-  /// Seconds for the full morph.
-  final double morphTime;
-
-  /// Seconds after the reveal before the link ring starts.
-  final double linkDelay;
-
-  /// Seconds for the link ring to fill.
-  final double linkTime;
+  /// The time to fill the link ring.
+  final Duration linkTime;
 
   /// Logical pixels of one pixel block.
   final double cellSize;
@@ -136,17 +132,18 @@ class MorphWavePainter extends CustomPainter {
   MorphWavePainter({
     required this.snapshot,
     required this.origin,
-    required this.t,
+    required this.morph,
     required this.band,
-  });
+  }) : super(repaint: morph);
 
   final MorphSnapshot snapshot;
   final Offset origin;
-  final double t;
+  final Animation<double> morph;
   final double band;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final t = Curves.easeInOut.transform(morph.value);
     final a = snapshot.front;
     final b = snapshot.back;
     final gridA = snapshot.frontGrid;
@@ -202,18 +199,22 @@ class MorphWavePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(MorphWavePainter old) =>
+      old.snapshot != snapshot || old.origin != origin || old.morph != morph;
 }
 
-/// The link ring at the pointer.
+/// The link ring at the pointer. The engine repaints it, with no rebuild.
 class LinkRingPainter extends CustomPainter {
-  LinkRingPainter(this.center, this.progress);
+  LinkRingPainter(this.state, this.progress)
+    : super(repaint: Listenable.merge([state, progress]));
 
-  final Offset center;
-  final double progress;
+  final ValueListenable<HoverState> state;
+  final ValueListenable<double> progress;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (progress.value == 0) return;
+    final center = state.value.local;
     const radius = 18.0;
     final track = Paint()
       ..style = PaintingStyle.stroke
@@ -228,7 +229,7 @@ class LinkRingPainter extends CustomPainter {
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: radius),
       -math.pi / 2,
-      2 * math.pi * progress,
+      2 * math.pi * progress.value,
       false,
       arc,
     );
@@ -236,7 +237,7 @@ class LinkRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant LinkRingPainter old) =>
-      old.center != center || old.progress != progress;
+      old.state != state || old.progress != progress;
 }
 
 /// The dragged card. It pixelates more when it moves faster.

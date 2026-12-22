@@ -1,3 +1,5 @@
+// ignore_for_file: invalid_use_of_internal_member
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -27,6 +29,10 @@ enum Scene {
 
   /// Everything is in one layer, so each scroll paints all targets again.
   oneLayer,
+
+  /// Rows again, and each target has a state, a dwell and an approach of 60
+  /// pixels. So about 50 targets react to each event.
+  glowing,
 }
 
 const _samples = 60;
@@ -57,7 +63,7 @@ Future<void> _measure(int count, Scene scene) async {
     x = (x + 7) % 200;
     GestureBinding.instance.handlePointerEvent(
       PointerHoverEvent(
-        position: Offset(x, 50),
+        position: Offset(x, 110),
         kind: PointerDeviceKind.mouse,
         timeStamp: Duration(microseconds: _clock.elapsedMicroseconds),
       ),
@@ -80,19 +86,25 @@ Future<void> _measure(int count, Scene scene) async {
     sample.forEach((name, us) => (results[name] ??= []).add(us));
   }
 
-  final entries = <HoverTargetEntry>[];
+  final targets = <RenderHoverTarget>[];
   void collect(RenderObject object) {
-    if (object is RenderHoverTarget) entries.add(object.entry);
+    if (object is RenderHoverTarget) targets.add(object);
     object.visitChildren(collect);
   }
 
   collect(WidgetsBinding.instance.rootElement!.renderObject!);
-  assert(entries.length == count);
+  assert(targets.length == count);
   for (var i = 0; i < 10; i++) {
     (results['remove all'] ??= []).add(
-      _time(() => entries.forEach(engine.unregister)),
+      _time(() {
+        for (final target in targets) {
+          engine.unregister(target.entry);
+        }
+      }),
     );
-    entries.forEach(engine.register);
+    for (final target in targets) {
+      engine.register(target.entry);
+    }
     await SchedulerBinding.instance.endOfFrame;
   }
 
@@ -136,14 +148,17 @@ class _Page extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const box = SizedBox(width: 20, height: 20);
+    final target = scene == Scene.glowing
+        ? HoverTarget(
+            recognizers: const [Approach(60), Dwell()],
+            builder: (_, _, child) => child!,
+            child: box,
+          )
+        : const HoverTarget(child: box);
     final rows = [
       for (var i = 0; i < count; i += 10)
-        Row(
-          children: [
-            for (var j = 0; j < 10; j++)
-              const HoverTarget(child: SizedBox(width: 20, height: 20)),
-          ],
-        ),
+        Row(children: [for (var j = 0; j < 10; j++) target]),
     ];
     return MaterialApp(
       home: Scaffold(
@@ -153,7 +168,7 @@ class _Page extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (final row in rows)
-                scene == Scene.rows ? RepaintBoundary(child: row) : row,
+                scene == Scene.oneLayer ? row : RepaintBoundary(child: row),
             ],
           ),
         ),

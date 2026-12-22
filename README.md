@@ -36,7 +36,7 @@
 
 Flutter gives each widget its own `MouseRegion`, its own timers and its own rules. That is fine for one button. It is hard when a card and the button inside it both want the pointer, when a widget must follow the pointer outside its box, or when a rest of the pointer must start an action.
 
-This package moves that work into one place. A widget registers as a target and adds recognizers. The engine tells each recognizer when the pointer enters, moves, rests, presses and leaves.
+This package moves that work into one place. A widget registers as a target and says what it wants to know: how near is the pointer, does it rest here, does the user hold it. The engine decides who gets the pointer. The widget gets a state to paint and events to act on.
 
 It is for Flutter developers who build desktop and web apps with rich hover effects.
 
@@ -48,14 +48,17 @@ This is an early prototype (version 0.0.1). The API will change. Do not use it i
 
 | Feature | Today |
 | --- | --- |
-| Enter, exit, move and button callbacks for each target | Works |
-| Nested targets: the inner one covers the outer one | Works |
+| `Approach`: how near is the pointer, also from outside the target | Works |
+| `Dwell`: the pointer rests on the target | Works |
+| `Link`: a long rest ties the target to the pointer | Works |
+| Recognizers compete for a target, and a button protects its card | Works |
+| A state and a progress that repaint without a rebuild | Works |
+| Your own recognizers | Works |
 | Pointer capture: a target gets the pointer everywhere | Works |
-| One clock for all recognizers, with a filtered pointer speed | Works |
+| Press outside the bounds of the parent, or near a small target | Works |
 | Correct result with dialogs, clips, scrolled lists and rotated targets | Works |
 | Thousands of targets | Works. See [Speed](#speed) |
-| Press outside the bounds of the parent, or near a small target | Works |
-| Built-in recognizers | Not yet. Write your own, or copy the morph recognizer of the example |
+| Flick recognizer | Not yet |
 | Force Touch on macOS | Not yet |
 
 <p align="right"><a href="#readme-top">back to top</a></p>
@@ -76,17 +79,23 @@ The oldest supported version is Flutter 3.38.0. CI tests 3.38.0 and the newest s
 ## How it works
 
 ```text
-pointer events --> HoverBinding --> HoverEngine --> recognizers --> your widget
-                                        ^
-                       HoverTarget registers its place
+pointer events --> HoverBinding --> HoverEngine --> recognizers compete
+                                        ^                  |
+                       HoverTarget registers its place     v
+                       and paints  <--  state, events, progress
 ```
 
 - **`HoverBinding`** gives each pointer event to the engine first, then to Flutter. Normal Flutter gestures do not change.
 - **`HoverTarget`** registers its child as a target.
-- **`HoverEngine`** finds the targets under the pointer and calculates the speed and the rest time.
+- **`HoverEngine`** finds the targets at the pointer and calculates the speed and the rest time.
   - It calculates a position again only when something moved.
   - An index gives the possible targets. Then an exact check of the shape, the clips and the paint order decides.
-- **`HoverRecognizer`** is your code. It gets callbacks and changes what the widget shows.
+- **Recognizers** say when they want the target. The rules are simple:
+  - Only the top target can start something.
+  - The recognizer with the earliest time gets the target and keeps it until it ends.
+  - A recognizer with `after` follows another one, for example a link after a dwell.
+  - A click closes the target until the pointer moves. So no preview opens after a click.
+- **`HoverController`** is the output. While the pointer rests, the engine asks for no frames.
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
@@ -125,53 +134,110 @@ The package is not on pub.dev. Install it from git.
 
 ## Usage
 
-Write a recognizer. This one opens a preview when the pointer rests for 350 ms:
+### Rest and preview
 
 ```dart
-class PreviewOnRest extends HoverRecognizer {
-  PreviewOnRest(this.open);
-
-  final VoidCallback open;
-  bool _inside = false;
-  bool _done = false;
-
-  // Ask for a callback in each frame, only while the pointer is here.
-  @override
-  bool get wantsTicks => _inside && !_done;
-
-  @override
-  void onEnter(HoverContext c) => _inside = true;
-
-  @override
-  void onExit(HoverContext c) => _inside = _done = false;
-
-  @override
-  void onTick(HoverContext c) {
-    if (c.covered || c.stillFor < 0.35) return;
-    _done = true;
-    open();
-  }
-}
-```
-
-Keep the recognizer in a `State`, and give it to a target:
-
-```dart
-late final _preview = PreviewOnRest(_openPreview);
-
-@override
-Widget build(BuildContext context) => HoverTarget(
-  recognizers: [_preview],
+HoverTarget(
+  recognizers: const [Dwell()], // 350 ms
+  onEvent: (event) => setState(() {
+    if (event is DwellStarted) _open = true;
+    if (event is DwellEnded) _open = false;
+  }),
   child: Card(
-    // A target with no recognizers covers the card. A rest on the button
-    // does not open the preview.
+    // A target with no recognizers covers the card. A rest on the button does
+    // not open the preview.
     child: Center(
       child: HoverTarget(
         child: FilledButton(onPressed: _save, child: const Text('Save')),
       ),
     ),
   ),
-);
+)
+```
+
+### A glow that grows when the pointer comes nearer
+
+`Approach(120)` senses the pointer up to 120 pixels from the target. `Approach.inRegion()` senses it everywhere in the nearest `HoverRegion`:
+
+```dart
+HoverRegion(
+  child: Card(
+    child: HoverTarget(
+      recognizers: const [Approach.inRegion()],
+      builder: (context, hover, child) => CustomPaint(
+        painter: GlowPainter(hover.state),
+        child: child,
+      ),
+      child: TextButton(onPressed: _open, child: const Text('Open')),
+    ),
+  ),
+)
+
+class GlowPainter extends CustomPainter {
+  // The state repaints this painter. No widget is built again.
+  GlowPainter(this.state) : super(repaint: state);
+  final ValueListenable<HoverState> state;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final glow = state.value.proximity; // 0 = far away, 1 = on the button
+    // state.value.local is the position of the pointer.
+  }
+  // ...
+}
+```
+
+### Follow the pointer
+
+```dart
+HoverTarget(
+  recognizers: const [Dwell(), Link(after: Dwell)],
+  onEvent: (event) {
+    if (event is LinkStarted) _lift();
+    if (event is LinkEnded) event.isDrop ? _drop(event.global) : _goBack();
+  },
+  builder: (context, hover, child) => Stack(
+    children: [
+      child!,
+      // Fills while the pointer rests. It makes frames only during this time.
+      ValueListenableBuilder(
+        valueListenable: hover.progress<Link>(),
+        builder: (_, value, _) => CircularProgressIndicator(value: value),
+      ),
+    ],
+  ),
+  child: const Card(),
+)
+```
+
+A click drops the target. The Escape key, or `hover.stop()`, ends the link with no drop.
+
+### Your own recognizer
+
+A recognizer is a `const` configuration and a state for each pointer. `vote` says when it wants the target. This one opens a menu when the pointer rests in the corner:
+
+```dart
+class RestInCorner extends HoverRecognizer {
+  const RestInCorner();
+  @override
+  int get rank => 2; // wins against a Dwell at the same time
+  @override
+  HoverRecognizerState createState() => _RestInCornerState();
+}
+
+class _RestInCornerState extends HoverRecognizerState<RestInCorner> {
+  @override
+  HoverVote vote(HoverContext c) => c.local.dx < 24 && c.local.dy < 24
+      ? HoverVote(c.restSince + 0.2)
+      : HoverVote.none;
+
+  @override
+  void onStart(HoverContext c) => emit(CornerOpened(c));
+}
+
+class CornerOpened extends HoverEvent {
+  CornerOpened(super.c);
+}
 ```
 
 ### Press outside the bounds
@@ -191,13 +257,23 @@ A widget that is really under the pointer always wins. A dialog on top blocks th
 
 ### Capture
 
-A recognizer can keep the pointer, wherever it goes:
+Any target can keep the pointer, wherever it goes. For example, start it when a drag starts:
 
 ```dart
-HoverEngine.instance.capture(entry!, cursor: SystemMouseCursors.grabbing);
+hover.capture(cursor: SystemMouseCursors.grabbing);
 ```
 
-Until the end of the capture, no other target and no Flutter widget gets this pointer. Call `release(entry!)` when you are done. The engine also ends the capture when the user presses Escape or goes to another app, and when the target is removed or disabled. The recognizer gets the reason in `onCaptureEnd`.
+Until `hover.release()`, no other target and no Flutter widget gets this pointer. The engine also ends the capture when the user presses Escape or goes to another app, and when the target is removed or disabled. You get a `CaptureEnded` with the reason.
+
+### Tests
+
+A widget test needs no special setup. The engine uses the clock of the test:
+
+```dart
+final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+await mouse.moveTo(tester.getCenter(find.byType(HoverTarget)));
+await tester.pump(const Duration(milliseconds: 350)); // DwellStarted
+```
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
@@ -207,19 +283,21 @@ Until the end of the capture, no other target and no Flutter widget gets this po
 - The ink splash of a button starts at the real pointer position. After a press in the `pressReach`, this is outside the button.
 - `IgnorePointer` on top of a target is see-through for the pointer, as in Flutter. To cover the target, put an empty `HoverTarget` on top.
 - A custom render object that paints its children in another order than its child list can give a wrong order of the targets. `Flow` works.
-- While the pointer moves, the engine asks each recognizer in each frame if it wants a callback. Thousands of recognizers cost time.
+- Each target in a `HoverRegion` is calculated for each movement in the region. Use `Approach(distance)` when there are hundreds of them.
+- The distance uses the box of the target, not its real shape.
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 
 ## Speed
 
-The time with 10,000 targets, in a release build on an Apple M1. Each value is the median of 60 samples and includes Flutter's own mouse check.
+The time with 10,000 targets, in a release build on an Apple M1 on battery power. Each value is the median of 60 samples and includes Flutter's own mouse check.
 
 | Case | macOS | Chrome, JavaScript | Chrome, WebAssembly |
 | --- | --- | --- | --- |
-| One pointer event | 0.11 ms | 0.17 ms | 0.10 ms |
-| After a frame: a list with 1,000 rows scrolled | 0.38 ms | 0.69 ms | 0.46 ms |
-| After a frame: all targets moved in one layer | 2.2 ms | 3.9 ms | 1.9 ms |
+| One pointer event | 0.20 ms | 0.34 ms | 0.19 ms |
+| One pointer event, 50 targets near the pointer have a glow and a dwell | 0.30 ms | 0.50 ms | 0.25 ms |
+| After a frame: a list with 1,000 rows of 10 targets scrolled | 0.44 ms | 0.91 ms | 0.58 ms |
+| After a frame: all targets moved in one layer | 2.5 ms | 4.5 ms | 1.9 ms |
 
 One frame at 60 Hz has 16.7 ms. To measure it on your computer, run [example/lib/benchmark_main.dart](example/lib/benchmark_main.dart).
 
@@ -227,7 +305,7 @@ One frame at 60 Hz has 16.7 ms. To measure it on your computer, run [example/lib
 
 ## Example app
 
-The example is a card with a chain of effects: rest on the card, it changes into its back side, a ring fills, then the card follows the pointer until you click.
+The example has a card with a chain of effects: rest on the card, it changes into its back side, a ring fills, then the card follows the pointer until you click. Below it, three buttons glow when the pointer comes nearer.
 
 ```bash
 cd example

@@ -10,21 +10,30 @@ class SpatialTarget {
   SpatialTarget(this.box);
   final RenderBox box;
 
-  /// How far from the box a pointer still counts, in the coordinates of the
-  /// box. After a change, call [SpaceMap.markMoved].
+  /// How far from the box a pointer is still on the target, in the coordinates
+  /// of the box. After a change, call [SpaceMap.markMoved].
   double reach = 0;
+
+  /// How far from the box the target still senses a pointer that is not on it.
+  /// After a change, call [SpaceMap.markMoved].
+  double senseReach = 0;
 }
 
-/// A target at the pointer.
+/// A target at the pointer, or near it.
 class SpatialHit {
-  SpatialHit(this.target, this.local, this.distance);
+  SpatialHit(this.target, this.local, this.distance, {this.isOn = true});
   final SpatialTarget target;
 
   /// The pointer in the coordinates of the target.
   final Offset local;
 
-  /// Zero inside the box, otherwise the distance to it.
+  /// Zero inside the box, otherwise the distance to the part of the box that no
+  /// clip hides.
   final double distance;
+
+  /// The pointer is in the box or in its `reach`, and no clip is between them.
+  /// Otherwise the target only senses the pointer.
+  final bool isOn;
 }
 
 /// Knows where each target is on the screen, and finds the targets at a point.
@@ -146,7 +155,9 @@ class SpaceMap {
       final space = state.space!;
       _local(state.node, node);
       // The margin hides rounding differences. The exact check removes it.
-      final reach = math.max(0.0, state.target.reach) + .01;
+      final target = state.target;
+      final reach =
+          math.max(0.0, math.max(target.reach, target.senseReach)) + .01;
       final rect = (Offset.zero & box.size).inflate(reach);
       var bounds = Rect.largest;
       if (_is2d(state.node.local)) {
@@ -315,9 +326,16 @@ class SpaceMap {
     return true;
   }
 
-  /// Calls [visit] for each target of the view at this point, in any order.
-  /// It uses the positions of the last [refresh].
-  void hitTest(Offset global, int viewId, void Function(SpatialHit hit) visit) {
+  /// Calls [visit] for each target of the view that is at this point or senses
+  /// it, in any order. It uses the positions of the last [refresh].
+  ///
+  /// With [onlyOn], targets that only sense the point do not count.
+  void hitTest(
+    Offset global,
+    int viewId,
+    void Function(SpatialHit hit) visit, {
+    bool onlyOn = false,
+  }) {
     for (final space in _spaces.values) {
       final bounds = space.globalBounds;
       if (global.dx < bounds.left ||
@@ -336,27 +354,121 @@ class SpaceMap {
         continue; // Flat, so nothing in it is visible.
       }
       space.index.query(point.dx, point.dy, (id) {
-        final hit = _exactHit(space.targets[id], global);
+        final hit = _exactHit(space.targets[id], global, onlyOn);
         if (hit != null) visit(hit);
       });
     }
   }
 
-  SpatialHit? _exactHit(_Target state, Offset global) {
-    final box = state.target.box;
-    if (!box.attached || !box.hasSize || !_visible(state.node)) return null;
+  SpatialHit? _exactHit(_Target state, Offset global, bool onlyOn) {
+    final target = state.target;
+    final box = target.box;
+    if (!box.attached || !box.hasSize) return null;
     final local = _point(state, global);
     if (local == null) return null;
-    final size = box.size;
-    var distance = 0.0;
-    if (!size.contains(local)) {
-      final dx = math.max(0.0, math.max(-local.dx, local.dx - size.width));
-      final dy = math.max(0.0, math.max(-local.dy, local.dy - size.height));
-      distance = math.sqrt(dx * dx + dy * dy);
-      if (state.target.reach <= 0 || distance > state.target.reach) return null;
+    final distance = box.size.contains(local)
+        ? 0.0
+        : distanceTo(Offset.zero & box.size, local);
+    final isOn =
+        distance == 0 && box.size.contains(local) ||
+        target.reach > 0 && distance <= target.reach;
+    final reach = onlyOn ? 0.0 : target.senseReach;
+    if (!isOn && distance >= reach || !_visible(state.node)) {
+      return null;
     }
-    if (!_insideClips(state.node, local, global)) return null;
-    return SpatialHit(state.target, local, distance);
+    if (isOn && _insideClips(state.node, local, global)) {
+      return SpatialHit(target, local, distance);
+    }
+    if (reach <= 0) return null;
+    final part = _visiblePart(state.node, box.size);
+    if (part == null) return null;
+    final visible = distanceTo(part, local);
+    if (visible >= reach) return null;
+    return SpatialHit(target, local, visible, isOn: false);
+  }
+
+  /// A target at any distance. Null when it is not visible.
+  SpatialHit? locate(SpatialTarget target, Offset global) {
+    final state = _targets[target];
+    final box = target.box;
+    if (state?.space == null || !box.attached || !box.hasSize) return null;
+    final local = _point(state!, global);
+    if (local == null || !_visible(state.node)) return null;
+    final part = _visiblePart(state.node, box.size);
+    if (part == null) return null;
+    return SpatialHit(target, local, distanceTo(part, local), isOn: false);
+  }
+
+  /// The place on the screen of the visible point of [target] that is nearest
+  /// to [local].
+  Offset nearestPoint(SpatialTarget target, Offset local) {
+    final node = _targets[target]!.node;
+    final part =
+        _visiblePart(node, target.box.size) ?? Offset.zero & target.box.size;
+    // The right and the bottom edge do not belong to a box.
+    final point = Offset(
+      math.max(part.left, math.min(local.dx, part.right - .001)),
+      math.max(part.top, math.min(local.dy, part.bottom - .001)),
+    );
+    return MatrixUtils.transformPoint(_world(node), point);
+  }
+
+  /// The largest distance to [target] that a point in [area] can have, in the
+  /// coordinates of the target.
+  double largestDistance(SpatialTarget area, SpatialTarget target) {
+    final from = _targets[area];
+    final to = _targets[target];
+    if (from == null || to == null) return 0;
+    final inverse = _inverse(_world(to.node));
+    if (inverse == null) return 0;
+    final world = _world(from.node);
+    final box = Offset.zero & target.box.size;
+    final size = area.box.size;
+    var largest = 0.0;
+    for (final corner in [
+      Offset.zero,
+      size.topRight(Offset.zero),
+      size.bottomLeft(Offset.zero),
+      size.bottomRight(Offset.zero),
+    ]) {
+      final point = MatrixUtils.transformPoint(
+        inverse,
+        MatrixUtils.transformPoint(world, corner),
+      );
+      largest = math.max(largest, distanceTo(box, point));
+    }
+    return largest;
+  }
+
+  static double distanceTo(Rect rect, Offset point) {
+    final dx = math.max(
+      0.0,
+      math.max(rect.left - point.dx, point.dx - rect.right),
+    );
+    final dy = math.max(
+      0.0,
+      math.max(rect.top - point.dy, point.dy - rect.bottom),
+    );
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  /// The part of the target that no clip hides, in its own coordinates. Null
+  /// when a clip hides all of it. The corners of a round clip and the edges of
+  /// a rotated one count as visible.
+  Rect? _visiblePart(_Node target, Size size) {
+    var part = Offset.zero & size;
+    Matrix4? inverse;
+    for (var node = target; node.parent != null; node = node.parent!) {
+      final parent = node.parent!;
+      final clip = parent.object.describeApproximatePaintClip(node.object);
+      if (clip == null) continue;
+      inverse ??= _inverse(_world(target));
+      if (inverse == null) return null;
+      final hole = MatrixUtils.transformRect(inverse * _world(parent), clip);
+      part = part.intersect(hole);
+      if (part.width <= 0 || part.height <= 0) return null;
+    }
+    return part;
   }
 
   bool _insideClips(_Node target, Offset local, Offset global) {

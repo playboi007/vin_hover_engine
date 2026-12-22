@@ -46,6 +46,9 @@ class OneEuroFilter {
 
 /// Keeps filtered motion history to measure speed and direction.
 class MotionTracker {
+  /// The speed is zero after this time without a movement, in seconds.
+  static const window = 0.0601;
+
   // Group starts are at least 1 ms apart, so 512 slots cover 0.4 s.
   static const _capacity = 512;
   final _times = Float64List(_capacity);

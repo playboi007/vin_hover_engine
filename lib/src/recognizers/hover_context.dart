@@ -1,0 +1,65 @@
+import 'package:flutter/gestures.dart';
+
+/// What the engine knows about one pointer, seen from one target.
+class HoverContext {
+  const HoverContext({
+    required this.now,
+    required this.global,
+    required this.local,
+    required this.distance,
+    required this.regionReach,
+    required this.inside,
+    required this.isTop,
+    required this.isCaptured,
+    required this.isPressed,
+    required this.speed,
+    required this.restSince,
+    required this.ownedSince,
+    required this.abruptStop,
+    required this.kind,
+    required this.device,
+  });
+
+  /// Engine time in seconds. It only goes up, and starts at any value.
+  final double now;
+  final Offset global;
+
+  /// The pointer in the coordinates of the target. It can be outside the box.
+  final Offset local;
+
+  /// Zero in the box of the target, otherwise the distance to it.
+  final double distance;
+
+  /// The largest distance that is possible in the `HoverRegion` of the target,
+  /// or zero without a region.
+  final double regionReach;
+
+  /// The pointer is on the target: in its box or in its `pressReach`.
+  final bool inside;
+
+  /// The pointer is on the target, and no other target is on top of it.
+  final bool isTop;
+
+  /// The target captured the pointer.
+  final bool isCaptured;
+
+  /// A button or a finger went down on the target and is still down.
+  final bool isPressed;
+
+  /// Speed in logical pixels for each second, without jitter.
+  final double speed;
+
+  /// The time when the pointer started to rest on this target. A drift that is
+  /// smaller than `HoverEngine.dwellRadius` is still a rest.
+  final double restSince;
+
+  /// The time when the present owner of the target started, or zero.
+  final double ownedSince;
+
+  /// The pointer was still fast at its last movement.
+  final bool abruptStop;
+  final PointerDeviceKind kind;
+
+  /// The device of the pointer. Each finger is its own device.
+  final int device;
+}

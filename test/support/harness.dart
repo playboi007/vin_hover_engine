@@ -1,19 +1,39 @@
+// Test recognizers remember what happened.
+// ignore_for_file: must_be_immutable
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vin_hover_engine/src/engine/hover_target_entry.dart';
 import 'package:vin_hover_engine/vin_hover_engine.dart';
+
+export 'package:vin_hover_engine/src/engine/hover_target_entry.dart';
+
+extension RestTime on HoverContext {
+  /// How long the pointer rests on the target.
+  double get stillFor => now - restSince;
+}
 
 /// Engine time of the running test, in seconds. A test moves it by hand.
 double time = 1000;
 
-/// Remembers every call that a recognizer gets.
+/// Remembers every call that a recognizer gets, for all pointers together. It
+/// is passive, so it is active while a pointer is on the target.
 class Recorder extends HoverRecognizer {
+  Recorder({this.reach = 0});
+
+  @override
+  final double reach;
+  @override
+  bool get passive => true;
+
+  /// `enter` with the first pointer, `exit` with the last one, and `sample` for
+  /// each new position.
   final events = <String>[];
   final samples = <HoverContext>[];
   final buttons = <PointerEvent>[];
-  final ends = <HoverCaptureEnd>[];
-  bool ticking = false;
-  int ticks = 0;
+  final ends = <HoverEnd>[];
+  final _active = <_RecorderState>[];
 
   /// The events without the samples.
   List<String> get enterExit => [
@@ -21,24 +41,72 @@ class Recorder extends HoverRecognizer {
       if (e != 'sample') e,
   ];
 
+  /// The engine's object for the target with this recorder. It stays the same
+  /// when the target leaves the tree.
+  HoverTargetEntry? get entry {
+    void visit(RenderObject object) {
+      if (object is RenderHoverTarget &&
+          object.entry.recognizers.contains(this)) {
+        _entry = object.entry;
+      }
+      object.visitChildren(visit);
+    }
+
+    if (WidgetsBinding.instance.rootElement?.renderObject case final root?) {
+      visit(root);
+    }
+    return _entry;
+  }
+
+  HoverTargetEntry? _entry;
+
+  /// A pointer is on the target, and nothing is on top of it.
+  bool get isTop => entry!.contacts.any((c) => c.isTop);
+
   @override
-  bool get wantsTicks => ticking;
-  @override
+  HoverRecognizerState createState() => _RecorderState();
+
+  // A test can override these.
   void onEnter(HoverContext c) => events.add('enter');
-  @override
   void onExit(HoverContext c) => events.add('exit');
-  @override
   void onSample(HoverContext c) {
     events.add('sample');
     samples.add(c);
   }
 
-  @override
   void onButton(PointerEvent event, HoverContext c) => buttons.add(event);
+  void onCaptureEnd(HoverEnd reason, HoverContext c) => ends.add(reason);
+}
+
+class _RecorderState extends HoverRecognizerState<Recorder> {
+  Offset? _position;
+
   @override
-  void onTick(HoverContext c) => ticks++;
+  void onStart(HoverContext c) {
+    recognizer._active.add(this);
+    if (recognizer._active.length == 1) recognizer.onEnter(c);
+  }
+
   @override
-  void onCaptureEnd(HoverCaptureEnd reason, HoverContext c) => ends.add(reason);
+  void onUpdate(HoverContext c) {
+    if (c.global == _position) return;
+    _position = c.global;
+    recognizer.onSample(c);
+  }
+
+  @override
+  void onEnd(HoverEnd reason, HoverContext c) {
+    recognizer._active.remove(this);
+    if (recognizer._active.isEmpty) recognizer.onExit(c);
+  }
+
+  @override
+  void onButton(PointerEvent event, HoverContext c) =>
+      recognizer.onButton(event, c);
+
+  @override
+  void onCaptureEnd(HoverEnd reason, HoverContext c) =>
+      recognizer.onCaptureEnd(reason, c);
 }
 
 /// A mouse move at the present [time].
@@ -65,10 +133,7 @@ void engineTest(String name, Future<void> Function(WidgetTester) body) {
       ..clock = (() => time)
       ..dwellRadius = 6
       ..exclusiveDevice = null
-      ..bindingTapActive = tester.binding is HoverBindingMixin
-      ..ingest(const PointerHoverEvent(position: Offset(10000, 10000)))
-      ..ingest(const PointerRemovedEvent());
-    time += 1; // The ticker of these two events stops at the first frame.
+      ..bindingTapActive = tester.binding is HoverBindingMixin;
     try {
       await body(tester);
     } finally {
@@ -77,11 +142,11 @@ void engineTest(String name, Future<void> Function(WidgetTester) body) {
         engine.release(engine.captured!);
       }
       for (final device in [0, 1, 2]) {
-        engine.ingest(PointerRemovedEvent(device: device));
+        engine.ingest(
+          PointerRemovedEvent(device: device, kind: PointerDeviceKind.mouse),
+        );
       }
-      time += 2;
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
       engine
         ..clock = clock
         ..dwellRadius = radius
