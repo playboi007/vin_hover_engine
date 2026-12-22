@@ -5,6 +5,8 @@ import 'package:flutter/scheduler.dart';
 
 import '../input/clock_offset.dart';
 import '../input/motion.dart';
+import '../spatial/hit_order.dart';
+import '../spatial/space_map.dart';
 
 /// What a recognizer knows about the pointer, relative to its target.
 class HoverContext {
@@ -29,7 +31,7 @@ class HoverContext {
   /// The pointer is inside the target bounds.
   final bool inside;
 
-  /// The pointer is inside, but a smaller nested target is on top of it.
+  /// The pointer is inside, but another target is on top of this one.
   final bool covered;
 
   /// This target captured the pointer.
@@ -63,10 +65,9 @@ abstract class HoverRecognizer {
 }
 
 /// One registered target. The render object keeps it up to date.
-class HoverTargetEntry {
-  HoverTargetEntry(this.box, {required this.debugName});
+class HoverTargetEntry extends SpatialTarget {
+  HoverTargetEntry(super.box, {required this.debugName});
 
-  final RenderBox box;
   String debugName;
   bool enabled = true;
   List<HoverRecognizer> recognizers = const [];
@@ -74,14 +75,6 @@ class HoverTargetEntry {
   bool inside = false;
   bool covered = false;
   Offset local = Offset.zero;
-
-  Rect? get globalRect {
-    if (!enabled || !box.attached || !box.hasSize) return null;
-    return MatrixUtils.transformRect(
-      box.getTransformTo(null),
-      Offset.zero & box.size,
-    );
-  }
 }
 
 class HoverStats {
@@ -133,7 +126,14 @@ class HoverEngine {
   bool bindingTapActive = false;
   bool _routeInstalled = false;
 
-  final List<HoverTargetEntry> _entries = [];
+  final Set<HoverTargetEntry> _entries = {};
+  final SpaceMap _map = SpaceMap();
+
+  /// A frame was painted after the last look, so targets can have moved.
+  bool _positionsAreOld = true;
+  bool _watchesFrames = false;
+
+  /// The targets at the pointer, the top one first.
   List<HoverTargetEntry> _stack = const [];
   HoverTargetEntry? _captured;
 
@@ -144,6 +144,7 @@ class HoverEngine {
   final Map<int, MotionTracker> _motions = {};
   MotionTracker _motion = MotionTracker();
   int? _device;
+  int _viewId = 0;
   Offset? _global;
   PointerDeviceKind? _kind;
   double _lastEventT = -1;
@@ -164,6 +165,16 @@ class HoverEngine {
 
   void register(HoverTargetEntry entry) {
     _entries.add(entry);
+    _map.add(entry);
+    _positionsAreOld = true;
+    if (!_watchesFrames) {
+      _watchesFrames = true;
+      // This runs after the paint of the frame, because Flutter registered its
+      // own callback before.
+      SchedulerBinding.instance.addPersistentFrameCallback(
+        (_) => _positionsAreOld = true,
+      );
+    }
     if (!bindingTapActive && !_routeInstalled) {
       GestureBinding.instance.pointerRouter.addGlobalRoute(_onRoute);
       _routeInstalled = true;
@@ -172,9 +183,19 @@ class HoverEngine {
 
   void unregister(HoverTargetEntry entry) {
     _entries.remove(entry);
+    _map.remove(entry);
     if (_captured == entry) _captured = null;
     _stack = List.of(_stack)..remove(entry);
+    // With a `GlobalKey` the same entry comes back at another place.
+    entry
+      ..inside = false
+      ..covered = false;
   }
+
+  /// Each paint of a target calls this. It is the only sign that a target moved
+  /// inside its layer.
+  @internal
+  void markMoved(HoverTargetEntry entry) => _map.markMoved(entry);
 
   void _onRoute(PointerEvent e) {
     if (!bindingTapActive) ingest(e);
@@ -257,6 +278,7 @@ class HoverEngine {
       arrival,
     );
     _device = e.device;
+    _viewId = e.viewId;
     _motion = _motions[e.device] ??= MotionTracker();
     _motion.add(e.position, time);
     _speed = _motion.speedAt(time);
@@ -269,45 +291,91 @@ class HoverEngine {
 
   // ── Hit test ───────────────────────────────────────────────
 
-  /// Geometric hit test. Smallest target first, so nested targets cover
-  /// their parents. A grid or a quadtree can replace the linear scan when
-  /// there are many targets.
-  void _updateStack() {
-    final g = _global;
-    final hits = <(HoverTargetEntry, double)>[];
-    if (g != null) {
-      for (final e in _entries) {
-        final r = e.globalRect;
-        if (r != null && r.contains(g)) hits.add((e, r.width * r.height));
-      }
-    }
-    hits.sort((a, b) => a.$2.compareTo(b.$2));
-    final stack = [for (final h in hits) h.$1];
+  /// The targets at this point that nothing covers, the top one first.
+  List<HoverTargetEntry> _hitTest(Offset global) {
+    _refreshPositions();
+    final hits = <HoverTargetEntry>[];
+    _map.hitTest(global, _viewId, (hit) {
+      final entry = hit.target as HoverTargetEntry;
+      if (!entry.enabled) return;
+      entry.local = hit.local;
+      hits.add(entry);
+    });
+    if (hits.isEmpty) return hits;
 
-    for (final e in List.of(_entries)) {
-      final was = e.inside;
-      final isIn = stack.contains(e);
-      e.inside = isIn;
-      e.covered = isIn && stack.first != e;
-      if (g != null && e.box.attached) e.local = e.box.globalToLocal(g);
-      if (was != isIn) {
-        final c = _context(e);
-        for (final r in List.of(e.recognizers)) {
-          if (isIn) {
-            r.onEnter(c);
-          } else {
-            r.onExit(c);
-          }
-        }
+    // Flutter knows what is really on top, for example a dialog.
+    final path = HitTestResult();
+    RendererBinding.instance.hitTestInView(path, global, _viewId);
+    hits.removeWhere(
+      (e) => isBlocked(e.box, path, direct: true, isTarget: (_) => false),
+    );
+    hits.sort((a, b) {
+      if (identical(a, b)) return 0;
+      return isAbove(a.box, b.box) ? -1 : 1;
+    });
+    return hits;
+  }
+
+  void _refreshPositions() {
+    if (!_positionsAreOld) return;
+    _positionsAreOld = false;
+    _map.refresh();
+  }
+
+  void _updateStack() {
+    final global = _global;
+    final before = _stack;
+    final now = global == null ? <HoverTargetEntry>[] : _hitTest(global);
+    _stack = now;
+
+    // First all flags, then the callbacks. So each callback sees the new state.
+    final exits = [
+      for (final e in before)
+        if (!now.contains(e)) e,
+    ];
+    final enters = [
+      for (final e in now.reversed)
+        if (!e.inside) e,
+    ];
+    for (final e in exits) {
+      e
+        ..inside = false
+        ..covered = false;
+    }
+    for (final e in now) {
+      e
+        ..inside = true
+        ..covered = !identical(e, now.first);
+    }
+    // Out from the inner target to the outer one, in from the outer one to the
+    // inner one.
+    for (final e in exits) {
+      final c = _context(e);
+      for (final r in List.of(e.recognizers)) {
+        r.onExit(c);
       }
     }
-    _stack = stack;
+    for (final e in enters) {
+      final c = _context(e);
+      for (final r in List.of(e.recognizers)) {
+        r.onEnter(c);
+      }
+    }
+  }
+
+  /// The hit test already knows the place inside a hovered target. Others, for
+  /// example one that captured the pointer, are calculated on request.
+  Offset _localOf(HoverTargetEntry e) {
+    final global = _global;
+    if (e.inside || global == null) return e.local;
+    _refreshPositions();
+    return e.local = _map.globalToLocal(e, global) ?? e.local;
   }
 
   HoverContext _context(HoverTargetEntry e) => HoverContext(
     now: now,
     global: _global ?? Offset.zero,
-    local: e.local,
+    local: _localOf(e),
     inside: e.inside,
     covered: e.covered,
     captured: _captured == e,

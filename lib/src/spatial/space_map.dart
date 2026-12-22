@@ -1,0 +1,410 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
+
+import 'clip_shape.dart';
+import 'rect_index.dart';
+
+/// A box that the engine can find.
+class SpatialTarget {
+  SpatialTarget(this.box);
+  final RenderBox box;
+
+  /// How far from the box a pointer still counts, in the coordinates of the
+  /// box. After a change, call [SpaceMap.markMoved].
+  double reach = 0;
+}
+
+/// A target at the pointer.
+class SpatialHit {
+  SpatialHit(this.target, this.local, this.distance);
+  final SpatialTarget target;
+
+  /// The pointer in the coordinates of the target.
+  final Offset local;
+
+  /// Zero inside the box, otherwise the distance to it.
+  final double distance;
+}
+
+/// Knows where each target is on the screen, and finds the targets at a point.
+///
+/// Flutter does not tell anyone that a widget moved, and to ask it for every
+/// position is slow. So the targets are divided into *spaces*: a space is a
+/// part of the screen that Flutter moves as one piece (a repaint boundary, or
+/// the content of a follower layer).
+///
+/// * A target that moves inside its space must be painted again. Its `paint`
+///   calls [markMoved], and only this target is calculated again.
+/// * A space that moves does not paint its targets. So the position of each
+///   space is calculated again after each frame.
+///
+/// Each space has an index with the boxes of its targets. The boxes can be too
+/// large, or old when a target is not visible. So the index gives candidates,
+/// and an exact check with the present state of the tree decides.
+class SpaceMap {
+  final Map<SpatialTarget, _Target> _targets = Map.identity();
+  final Map<RenderObject, _Node> _nodes = Map.identity();
+  final Map<_Node, _Space> _spaces = Map.identity();
+  final Set<_Target> _dirty = Set.identity();
+
+  /// A subtree can move to another parent together with its finished picture.
+  /// Then it is attached again but not painted, so [add] must know that the
+  /// target was painted before.
+  final Expando<bool> _painted = Expando<bool>();
+  int _stamp = 0;
+  int debugServed = 0;
+  int debugRecomputed = 0;
+  int get debugNodes => _nodes.length;
+  int get debugSpaces => _spaces.length;
+
+  void add(SpatialTarget target) {
+    assert(!_targets.containsKey(target));
+    final node = _acquire(target.box);
+    final state = _Target(target, node);
+    _targets[target] = state;
+    if (_painted[target] == true) _dirty.add(state);
+  }
+
+  /// The nodes copy the parent chain of the targets. The chain cannot change
+  /// while a target is attached: each change goes through detach and attach.
+  _Node _acquire(RenderObject object) {
+    final old = _nodes[object];
+    if (old != null) {
+      old.references++;
+      return old;
+    }
+    final parent = object.parent;
+    final node = _Node(object, parent == null ? null : _acquire(parent));
+    _nodes[object] = node;
+    return node;
+  }
+
+  void _release(_Node node) {
+    if (--node.references != 0) return;
+    _nodes.remove(node.object);
+    if (node.parent != null) _release(node.parent!);
+  }
+
+  void remove(SpatialTarget target) {
+    final state = _targets.remove(target);
+    if (state == null) return;
+    _dirty.remove(state);
+    _removeFromSpace(state);
+    _release(state.node);
+  }
+
+  void markMoved(SpatialTarget target) {
+    final state = _targets[target];
+    if (state == null) return;
+    _painted[target] = true;
+    _dirty.add(state);
+  }
+
+  void _removeFromSpace(_Target state) {
+    final space = state.space;
+    if (space == null) return;
+    final index = state.id;
+    final last = space.targets.removeLast();
+    if (!identical(last, state)) {
+      space.targets[index] = last;
+      last.id = index;
+      final rect = last.bounds;
+      space.index.setRect(index, rect.left, rect.top, rect.right, rect.bottom);
+    }
+    space.index.setLength(space.targets.length);
+    space.changed = true;
+    state.space = null;
+    if (space.targets.isEmpty) _spaces.remove(space.root);
+  }
+
+  void refresh() {
+    _stamp++;
+    debugServed += _targets.length - _dirty.length;
+    debugRecomputed += _dirty.length;
+    for (final state in _dirty) {
+      final box = state.target.box;
+      if (!box.attached || !box.hasSize) continue;
+      var node = state.node;
+      while (node.parent != null) {
+        final parent = node.parent!;
+        if (parent.object is RenderFollowerLayer) break;
+        if (parent.object.isRepaintBoundary) {
+          node = parent;
+          break;
+        }
+        node = parent;
+      }
+      if (!identical(state.space?.root, node)) {
+        _removeFromSpace(state);
+        final space = _spaces.putIfAbsent(node, () => _Space(node));
+        state.space = space;
+        state.id = space.targets.length;
+        space.targets.add(state);
+        space.index.setLength(space.targets.length);
+      }
+      final space = state.space!;
+      _local(state.node, node);
+      // The margin hides rounding differences. The exact check removes it.
+      final reach = math.max(0.0, state.target.reach) + .01;
+      final rect = (Offset.zero & box.size).inflate(reach);
+      var bounds = Rect.largest;
+      if (_is2d(state.node.local)) {
+        bounds = MatrixUtils.transformRect(state.node.local, rect);
+      }
+      // A tilted or broken target has no useful box, so it is always a
+      // candidate. That costs one exact check, only for this target.
+      if (!bounds.isFinite) bounds = Rect.largest;
+      state.bounds = bounds;
+      space.index.setRect(
+        state.id,
+        bounds.left,
+        bounds.top,
+        bounds.right,
+        bounds.bottom,
+      );
+      space.changed = true;
+    }
+    _dirty.clear();
+    for (final space in _spaces.values) {
+      if (space.changed) {
+        var bounds = space.targets.first.bounds;
+        for (final target in space.targets) {
+          bounds = bounds.expandToInclude(target.bounds);
+        }
+        space.bounds = bounds;
+        space.changed = false;
+      }
+      final world = _world(space.root);
+      final values = world.storage;
+      final is2d = _is2d(world);
+      if (is2d &&
+          values[0] == 1 &&
+          values[1] == 0 &&
+          values[4] == 0 &&
+          values[5] == 1) {
+        // Almost every space. No inverse matrix is needed.
+        final offset = Offset(values[12], values[13]);
+        space.offset = offset;
+        space.globalBounds = space.bounds.shift(offset);
+      } else {
+        space.offset = null;
+        space.inverse = _inverse(world);
+        space.globalBounds = is2d
+            ? MatrixUtils.transformRect(world, space.bounds)
+            : Rect.largest;
+      }
+    }
+  }
+
+  void _local(_Node node, _Node root) {
+    if (identical(node.localRoot, root) && node.localStamp == _stamp) return;
+    node.localStamp = _stamp;
+    node.localRoot = root;
+    if (identical(node, root)) {
+      node.local.setIdentity();
+    } else {
+      final parent = node.parent!;
+      _local(parent, root);
+      node.local.setFrom(parent.local);
+      if (parent.parent != null) {
+        parent.object.applyPaintTransform(node.object, node.local);
+      }
+    }
+  }
+
+  /// The same as `getTransformTo(null)`, but all targets share the work.
+  Matrix4 _world(_Node node) {
+    if (node.worldStamp == _stamp) return node.world;
+    node.worldStamp = _stamp;
+    final parent = node.parent;
+    if (parent == null) {
+      node.world.setIdentity();
+    } else {
+      node.world.setFrom(_world(parent));
+      if (parent.parent != null) {
+        parent.object.applyPaintTransform(node.object, node.world);
+      }
+    }
+    return node.world;
+  }
+
+  /// Global to local, in the same way as the hit test of Flutter.
+  Matrix4? _inverse(Matrix4 transform) =>
+      Matrix4.tryInvert(PointerEvent.removePerspectiveTransform(transform));
+
+  bool _is2d(Matrix4 m) {
+    final s = m.storage;
+    return s[2] == 0 &&
+        s[3] == 0 &&
+        s[6] == 0 &&
+        s[7] == 0 &&
+        s[8] == 0 &&
+        s[9] == 0 &&
+        s[10] == 1 &&
+        s[11] == 0 &&
+        s[14] == 0 &&
+        s[15] == 1;
+  }
+
+  Offset? globalToLocal(SpatialTarget target, Offset global) {
+    final state = _targets[target];
+    if (state?.space == null || !target.box.attached || !target.box.hasSize) {
+      return null;
+    }
+    return _point(state!, global);
+  }
+
+  Offset? _point(_Target state, Offset global) {
+    final inverse = _inverse(_world(state.node));
+    if (inverse == null) return null;
+    final point = MatrixUtils.transformPoint(inverse, global);
+    return point.isFinite ? point : null;
+  }
+
+  bool _visible(_Node node) {
+    while (node.parent != null) {
+      final parent = node.parent!.object;
+      final child = node.object;
+      if (parent is RenderIgnorePointer && parent.ignoring ||
+          parent is RenderAbsorbPointer && parent.absorbing ||
+          parent is RenderSliverIgnorePointer && parent.ignoring ||
+          parent is RenderFollowerLayer &&
+              !parent.showWhenUnlinked &&
+              parent.link.leader == null) {
+        return false;
+      }
+      if (parent is RenderIndexedStack) {
+        var selected = parent.firstChild;
+        final index = parent.index;
+        if (index == null) return false;
+        for (var i = 0; i < index && selected != null; i++) {
+          selected = parent.childAfter(selected);
+        }
+        if (!identical(selected, child)) return false;
+      }
+      if (!parent.paintsChild(child)) return false;
+      node = node.parent!;
+    }
+    return true;
+  }
+
+  /// Calls [visit] for each target of the view at this point, in any order.
+  /// It uses the positions of the last [refresh].
+  void hitTest(Offset global, int viewId, void Function(SpatialHit hit) visit) {
+    for (final space in _spaces.values) {
+      final bounds = space.globalBounds;
+      if (global.dx < bounds.left ||
+          global.dx > bounds.right ||
+          global.dy < bounds.top ||
+          global.dy > bounds.bottom ||
+          space.view?.flutterView.viewId != viewId) {
+        continue;
+      }
+      final Offset point;
+      if (space.offset case final offset?) {
+        point = global - offset;
+      } else if (space.inverse case final inverse?) {
+        point = MatrixUtils.transformPoint(inverse, global);
+      } else {
+        continue; // Flat, so nothing in it is visible.
+      }
+      space.index.query(point.dx, point.dy, (id) {
+        final hit = _exactHit(space.targets[id], global);
+        if (hit != null) visit(hit);
+      });
+    }
+  }
+
+  SpatialHit? _exactHit(_Target state, Offset global) {
+    final box = state.target.box;
+    if (!box.attached || !box.hasSize || !_visible(state.node)) return null;
+    final local = _point(state, global);
+    if (local == null) return null;
+    final size = box.size;
+    var distance = 0.0;
+    if (!size.contains(local)) {
+      final dx = math.max(0.0, math.max(-local.dx, local.dx - size.width));
+      final dy = math.max(0.0, math.max(-local.dy, local.dy - size.height));
+      distance = math.sqrt(dx * dx + dy * dy);
+      if (state.target.reach <= 0 || distance > state.target.reach) return null;
+    }
+    if (!_insideClips(state.node, local, global)) return null;
+    return SpatialHit(state.target, local, distance);
+  }
+
+  bool _insideClips(_Node target, Offset local, Offset global) {
+    for (var node = target; node.parent != null; node = node.parent!) {
+      final parent = node.parent!;
+      final clip = parent.object.describeApproximatePaintClip(node.object);
+      if (clip == null) continue;
+      final world = _world(parent);
+      final Offset point;
+      if (_is2d(world) && _is2d(_world(target))) {
+        final inverse = _inverse(world);
+        if (inverse == null) return false;
+        point = MatrixUtils.transformPoint(inverse, global);
+      } else {
+        // A tilted target leaves the plane of its parent, so go up from the
+        // target and not down from the screen.
+        point = MatrixUtils.transformPoint(
+          target.object.getTransformTo(parent.object),
+          local,
+        );
+      }
+      if (!clipContains(parent.object, clip, point)) return false;
+    }
+    return true;
+  }
+}
+
+/// One render object in the parent chain of a target.
+class _Node {
+  _Node(this.object, this.parent);
+  final RenderObject object;
+  final _Node? parent;
+  int references = 1;
+
+  /// To the root of the space.
+  late final Matrix4 local = Matrix4.identity();
+  _Node? localRoot;
+  int localStamp = -1;
+
+  /// To the screen.
+  late final Matrix4 world = Matrix4.identity();
+  int worldStamp = -1;
+}
+
+class _Target {
+  _Target(this.target, this.node);
+  final SpatialTarget target;
+  final _Node node;
+  _Space? space;
+  int id = 0;
+
+  /// The box with its reach, in the coordinates of the space.
+  Rect bounds = Rect.zero;
+}
+
+class _Space {
+  _Space(this.root) {
+    for (_Node? node = root; node != null; node = node.parent) {
+      if (node.object case final RenderView found) view = found;
+    }
+  }
+  final _Node root;
+  RenderView? view;
+  final RectIndex index = RectIndex();
+  final List<_Target> targets = [];
+
+  /// Around all targets, in the coordinates of the space and of the screen.
+  Rect bounds = Rect.zero;
+  Rect globalBounds = Rect.zero;
+  bool changed = true;
+
+  /// The place on the screen, when the space is only moved.
+  Offset? offset;
+
+  /// Global to local for all other spaces. Null when the space is flat.
+  Matrix4? inverse;
+}

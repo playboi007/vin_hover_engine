@@ -1,0 +1,144 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:vin_hover_engine/vin_hover_engine.dart';
+
+/// Measures what one pointer event costs with many targets.
+///
+///     flutter build macos --release -t lib/benchmark_main.dart
+///     build/macos/Build/Products/Release/vin_hover_engine_example.app/Contents/MacOS/vin_hover_engine_example -NSAppSleepDisabled YES
+///
+/// It prints one line for each case, in microseconds, and `BENCHMARK DONE`.
+Future<void> main() async {
+  HoverBinding.ensureInitialized();
+  debugPrint('targets,scene,metric,median_us,p99_us');
+  for (final count in [1000, 10000]) {
+    for (final scene in Scene.values) {
+      await _measure(count, scene);
+    }
+  }
+  debugPrint('BENCHMARK DONE');
+}
+
+enum Scene {
+  /// Each row is a layer, like the items of a `ListView`.
+  rows,
+
+  /// Everything is in one layer, so each scroll paints all targets again.
+  oneLayer,
+}
+
+const _samples = 60;
+const _warmUp = 20;
+
+Future<void> _measure(int count, Scene scene) async {
+  final controller = ScrollController();
+  runApp(_Page(count: count, scene: scene, controller: controller));
+  await WidgetsBinding.instance.endOfFrame;
+
+  final engine = HoverEngine.instance;
+  final results = <String, List<int>>{};
+  var x = 0.0;
+  void event() {
+    x = (x + 7) % 200;
+    engine.ingest(
+      PointerHoverEvent(
+        position: Offset(x, 50),
+        kind: PointerDeviceKind.mouse,
+        timeStamp: Duration(microseconds: _clock.elapsedMicroseconds),
+      ),
+    );
+  }
+
+  for (var i = -_warmUp; i < _samples; i++) {
+    controller.jumpTo(i.isEven ? 1 : 2);
+    await WidgetsBinding.instance.endOfFrame;
+    final sample = {
+      'first event after a scroll': _time(event),
+      'next event': _time(event),
+      'Flutter hit test alone': _time(
+        () => WidgetsBinding.instance.hitTestInView(
+          HitTestResult(),
+          Offset(x, 50),
+          WidgetsBinding.instance.platformDispatcher.views.first.viewId,
+        ),
+      ),
+    };
+    if (i < 0) continue;
+    sample.forEach((name, us) => (results[name] ??= []).add(us));
+  }
+
+  final entries = <HoverTargetEntry>[];
+  void collect(RenderObject object) {
+    if (object is RenderHoverTarget) entries.add(object.entry);
+    object.visitChildren(collect);
+  }
+
+  collect(WidgetsBinding.instance.rootElement!.renderObject!);
+  assert(entries.length == count);
+  for (var i = 0; i < 10; i++) {
+    (results['remove all'] ??= []).add(
+      _time(() => entries.forEach(engine.unregister)),
+    );
+    entries.forEach(engine.register);
+    await SchedulerBinding.instance.endOfFrame;
+  }
+
+  results.forEach((name, values) {
+    values.sort();
+    final median = values[values.length ~/ 2];
+    final p99 = values[(values.length * 0.99).ceil() - 1];
+    debugPrint('$count,${scene.name},$name,$median,$p99');
+  });
+  runApp(const SizedBox.shrink());
+  await WidgetsBinding.instance.endOfFrame;
+  controller.dispose();
+}
+
+final _clock = Stopwatch()..start();
+
+int _time(void Function() action) {
+  // The processor slows down while the app waits for a frame. Work for 2 ms,
+  // so that each sample starts at full speed.
+  final start = _clock.elapsedMicroseconds;
+  while (_clock.elapsedMicroseconds - start < 2000) {}
+  final before = _clock.elapsedMicroseconds;
+  action();
+  return _clock.elapsedMicroseconds - before;
+}
+
+class _Page extends StatelessWidget {
+  _Page({required this.count, required this.scene, required this.controller})
+    : super(key: UniqueKey());
+
+  final int count;
+  final Scene scene;
+  final ScrollController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = [
+      for (var i = 0; i < count; i += 10)
+        Row(
+          children: [
+            for (var j = 0; j < 10; j++)
+              const HoverTarget(child: SizedBox(width: 20, height: 20)),
+          ],
+        ),
+    ];
+    return MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          controller: controller,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final row in rows)
+                scene == Scene.rows ? RepaintBoundary(child: row) : row,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
