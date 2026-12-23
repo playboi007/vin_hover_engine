@@ -11,6 +11,8 @@ import 'package:flutter/widgets.dart';
 import '../arena/target_contact.dart';
 import '../input/clock_offset.dart';
 import '../input/motion.dart';
+import '../input/native_pressure.dart';
+import '../input/pressure_lane.dart';
 import '../output/hover_controller.dart';
 import '../output/hover_event.dart';
 import '../output/hover_state.dart';
@@ -114,6 +116,10 @@ class HoverEngine {
       // This runs after the paint of the frame, because Flutter registered its
       // own callback before.
       SchedulerBinding.instance.addPersistentFrameCallback(_afterPaint);
+      listenToNativePressure(
+        (time, pressure, stage) =>
+            addPressure(pressure, stage: stage, time: time),
+      );
     }
     if (!bindingTapActive && !_routeInstalled) {
       GestureBinding.instance.pointerRouter.addGlobalRoute(_onRoute);
@@ -136,6 +142,11 @@ class HoverEngine {
     _last = PointerSession(_noKey);
     _eventClock.reset();
     _lastEventT = -1;
+    _timer?.cancel();
+    _timerAt = double.infinity;
+    _pressure.reset();
+    _pressureTimer?.cancel();
+    _pressureTimer = null;
   }
 
   MouseTracker? _mouseTracker;
@@ -399,14 +410,7 @@ class HoverEngine {
 
   /// Adds the event to the motion of its session.
   PointerSession _record(PointerEvent e) {
-    final arrival = now;
-    if (arrival < _lastEventT) {
-      // Only a replaced [clock] can go back.
-      _eventClock.reset();
-      for (final session in _sessions.values) {
-        session.motion = MotionTracker();
-      }
-    }
+    final arrival = _arrival();
     // The engine time can be earlier than [now] when the event had to wait for
     // a slow frame.
     final time = _eventClock.toEngine(
@@ -430,6 +434,7 @@ class HoverEngine {
       ..position = e.position
       ..movedAt = time;
     session.motion.add(e.position, time);
+    if (!session.isMouse) session.readPressure(e);
     if (isNew || (e.position - session.anchor).distance > dwellRadius) {
       session
         ..anchor = e.position
@@ -438,9 +443,64 @@ class HoverEngine {
         ..abruptStop = session.motion.abruptStop;
     }
     _last = session;
-    _lastEventT = arrival;
     _stats.addEvent(arrival);
     return session;
+  }
+
+  /// The time now, for something that arrives now.
+  double _arrival() {
+    final time = now;
+    if (time < _lastEventT) {
+      // Only a replaced [clock] can go back.
+      _eventClock.reset();
+      _pressure.reset();
+      for (final session in _sessions.values) {
+        session.motion = MotionTracker();
+      }
+    }
+    return _lastEventT = time;
+  }
+
+  // ── Pressure ───────────────────────────────────────────────
+
+  final PressureLane _pressure = PressureLane();
+  Timer? _pressureTimer;
+
+  /// Without a button, a pressure that is older than this is over.
+  static const _pressureLasts = .1;
+
+  /// Tells how hard the mouse or the trackpad presses now. On macOS, the plugin
+  /// calls this. Use it in a test, or for another device that Flutter does not
+  /// know.
+  ///
+  /// See `HoverState.pressure` for the values. The [time] is the timestamp of
+  /// the source in seconds. Its clock can start at any value. Without it, the
+  /// value is from now.
+  void addPressure(double pressure, {required int stage, double? time}) {
+    _forgetLastTest();
+    final arrival = _arrival();
+    _pressure.add(time ?? arrival, arrival, pressure.clamp(0.0, 1.0), stage);
+    // Pointer events that wait in the same queue come first, because each of
+    // them needs the pressure of its own time.
+    _pressureTimer ??= Timer(Duration.zero, () {
+      _pressureTimer = null;
+      final session = _last.isMouse
+          ? _last
+          : _sessions.values.where((s) => s.isMouse).lastOrNull;
+      if (session != null) _round(() => _needsUpdate.add(session));
+    });
+  }
+
+  /// Sets the pressure of a mouse at the engine time [time].
+  void _readPressure(PointerSession session, double time) {
+    _pressure.moveTo(time);
+    if (session.down == null &&
+        time > _pressure.since + _pressureLasts - timeError) {
+      _pressure.clear();
+    }
+    session
+      ..pressure = _pressure.pressure
+      ..stage = _pressure.stage;
   }
 
   // ── Rounds ─────────────────────────────────────────────────
@@ -536,6 +596,8 @@ class HoverEngine {
       isHovered: contact.isOn,
       isTop: contact.isTop,
       isPressed: c.isPressed,
+      pressure: c.pressure,
+      stage: c.stage,
       isCaptured: c.isCaptured,
       owner: contact.owner,
       proximity: proximity,
@@ -737,6 +799,7 @@ class HoverEngine {
     if (session.capture case final capture? when session.position != null) {
       places = [_capturedPlace(session, capture.owner)];
     }
+    if (session.isMouse) _readPressure(session, since);
     final before = session.contacts;
     if (places.isEmpty && before.isEmpty) return null;
     session.speed = session.motion.speedAt(since);
@@ -812,7 +875,11 @@ class HoverEngine {
     final time = now;
     var next = double.infinity;
     var isWatched = _stats.isWatched && _stats.isRecent(time);
-    for (final session in _sessions.values) {
+    for (final session
+        in _entries.isEmpty ? const <PointerSession>[] : _sessions.values) {
+      if (session.isMouse && session.isPressing && session.down == null) {
+        next = math.min(next, _pressure.since + _pressureLasts);
+      }
       if (session.contacts.isEmpty) continue;
       if (session.speed > 0) {
         next = math.min(next, session.movedAt + MotionTracker.window);

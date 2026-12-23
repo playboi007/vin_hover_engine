@@ -12,6 +12,8 @@ class HoverState {
     this.isTop = false,
     this.isPressed = false,
     this.isCaptured = false,
+    this.pressure = 0,
+    this.stage = 0,
     this.owner,
     this.proximity = 0,
     this.distance = double.infinity,
@@ -30,6 +32,16 @@ class HoverState {
   final bool isTop;
   final bool isPressed;
   final bool isCaptured;
+
+  /// How hard the pointer presses, from 0 to 1 in each [stage].
+  ///
+  /// Only for a trackpad with Force Touch on macOS, and for a finger or a pen
+  /// on a screen that measures it. For all others it is 0, also during a click.
+  final double pressure;
+
+  /// 0 = no click, 1 = click, 2 = deep click (only macOS). A trackpad starts
+  /// again with [pressure] 0 in each stage.
+  final int stage;
 
   /// The type of the recognizer that owns the target, for example `Dwell`.
   final Type? owner;
@@ -55,6 +67,8 @@ class HoverState {
       isTop == other.isTop &&
       isPressed == other.isPressed &&
       isCaptured == other.isCaptured &&
+      pressure == other.pressure &&
+      stage == other.stage &&
       owner == other.owner &&
       proximity == other.proximity &&
       distance == other.distance &&
@@ -68,6 +82,8 @@ class HoverState {
     isTop,
     isPressed,
     isCaptured,
+    pressure,
+    stage,
     owner,
     proximity,
     distance,

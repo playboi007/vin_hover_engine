@@ -245,4 +245,36 @@ void main() {
       'HoverExited',
     ]);
   });
+
+  testWidgets('a card gets smaller while the user presses harder', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        HoverTarget(
+          builder: (context, hover, child) => ListenableBuilder(
+            listenable: hover.state,
+            builder: (context, child) => Transform.scale(
+              scale: 1 - 0.1 * hover.state.value.pressure,
+              child: child,
+            ),
+            child: child,
+          ),
+          child: const SizedBox(width: 100, height: 100),
+        ),
+      ),
+    );
+    final box = find.descendant(
+      of: find.byType(HoverTarget),
+      matching: find.byType(SizedBox),
+    );
+    final width = tester.getRect(box).width;
+    await (await mouse(tester)).moveTo(tester.getCenter(box));
+    HoverEngine.instance.addPressure(0.5, stage: 1);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(tester.getRect(box).width, closeTo(.95 * width, 1e-6));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(tester.getRect(box).width, width);
+  });
 }

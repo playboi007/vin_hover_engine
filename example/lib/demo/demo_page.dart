@@ -160,6 +160,10 @@ class _StatusPanel extends StatelessWidget {
           ('Last stop', s.abruptStop ? 'Abrupt' : 'Smooth'),
           ('Pointer kind', s.kind),
           (
+            'Pressure (Force Touch)',
+            '${s.pressure.toStringAsFixed(2)}, stage ${s.stage}',
+          ),
+          (
             'Targets under pointer',
             s.targets.isEmpty ? '-' : s.targets.join(', '),
           ),
