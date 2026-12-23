@@ -109,7 +109,7 @@ void main() {
     await tester.pump(ms(1000));
     expect(log.take(), isEmpty);
     hover.release();
-    await tester.pump();
+    await tester.pump(ms(1));
     expect(log.take(), ['CaptureEnded released', 'DwellStarted']);
   });
 

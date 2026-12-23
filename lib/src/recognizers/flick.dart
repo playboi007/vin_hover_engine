@@ -16,7 +16,7 @@ class FlickTo extends HoverRecognizer {
   const FlickTo({this.speed = 1000});
 
   /// The pointer must be at least this fast directly before the stop, in
-  /// logical pixels for each second.
+  /// logical pixels for each second. A value below 300 is the same as 300.
   final double speed;
 
   /// A pointer with no event for this time stands still, in seconds.
