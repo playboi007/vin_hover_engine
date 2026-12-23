@@ -14,7 +14,7 @@ public class VinHoverEnginePlugin: NSObject, FlutterPlugin {
     // hover engine sends one message when it has a target.
     plugin.channel.setMessageHandler { _, reply in
       plugin.start()
-      reply(nil)
+      reply(Data([1]))
     }
   }
 
