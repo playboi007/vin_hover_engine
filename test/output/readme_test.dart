@@ -277,4 +277,37 @@ void main() {
     await tester.pump();
     expect(tester.getRect(box).width, width);
   });
+
+  testWidgets('two flicks', (tester) async {
+    final done = <String>[];
+    await tester.pumpWidget(
+      page(
+        Padding(
+          padding: const EdgeInsets.only(left: 200),
+          child: HoverTarget(
+            recognizers: const [FlickTo(), FlickAcross()],
+            onEvent: (event) {
+              if (event is FlickedTo) done.add('open');
+              if (event is FlickedAcross) done.add(event.direction.name);
+            },
+            child: const SizedBox(width: 100, height: 100),
+          ),
+        ),
+      ),
+    );
+    final gesture = await mouse(tester);
+    var time = 0;
+    Future<void> fly(double from, double to) async {
+      for (var x = from; (x - to).abs() > 1; x += (to - from) / 20) {
+        await gesture.moveTo(Offset(x, 50), timeStamp: ms(time += 8));
+        await tester.pump(ms(8));
+      }
+    }
+
+    await fly(10, 610);
+    expect(done, ['right']);
+    await fly(610, 250);
+    await tester.pump(ms(60));
+    expect(done, ['right', 'open']);
+  });
 }

@@ -51,6 +51,9 @@ class PointerSession {
   // mouse.
   MotionTracker motion = MotionTracker();
   double speed = 0;
+
+  /// At the last movement that was no small drift.
+  Offset velocity = Offset.zero;
   bool abruptStop = false;
 
   /// See `HoverState`.

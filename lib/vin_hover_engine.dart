@@ -12,6 +12,7 @@ export 'src/output/hover_event.dart';
 export 'src/output/hover_state.dart';
 export 'src/recognizers/approach.dart';
 export 'src/recognizers/dwell.dart';
+export 'src/recognizers/flick.dart';
 export 'src/recognizers/hover_context.dart';
 export 'src/recognizers/hover_recognizer.dart' hide HoverRecognizerInternals;
 export 'src/recognizers/link.dart';

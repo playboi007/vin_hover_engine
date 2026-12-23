@@ -61,8 +61,6 @@ class TargetFinder {
     for (final hit in hits) {
       final entry = hit.target;
       if (entry is! HoverTargetEntry ||
-          // Something covers it here.
-          hit.distance == 0 ||
           hit.distance >= entry.senseReach ||
           isKnown(entry) ||
           _isHidden(hit, path, viewId)) {

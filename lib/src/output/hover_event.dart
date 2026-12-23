@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/painting.dart';
 
 import '../recognizers/hover_context.dart';
 import '../recognizers/hover_recognizer.dart';
@@ -57,6 +58,29 @@ class DwellEnded extends HoverEvent {
 
   /// [HoverEnd.replaced] when a `Link` or another recognizer continues.
   final HoverEnd reason;
+}
+
+/// The pointer flew to the target and stopped there. See `FlickTo`.
+class FlickedTo extends Flicked {
+  FlickedTo(super.c);
+}
+
+/// The pointer flew through the target. See `FlickAcross`.
+class FlickedAcross extends Flicked {
+  FlickedAcross(super.c);
+}
+
+/// The two kinds of flicks.
+abstract class Flicked extends HoverEvent {
+  Flicked(super.c) : velocity = c.velocity;
+
+  /// On the screen, in logical pixels for each second.
+  final Offset velocity;
+
+  /// The main direction of the flick on the screen.
+  AxisDirection get direction => velocity.dx.abs() > velocity.dy.abs()
+      ? (velocity.dx < 0 ? AxisDirection.left : AxisDirection.right)
+      : (velocity.dy < 0 ? AxisDirection.up : AxisDirection.down);
 }
 
 /// The target is tied to the pointer.

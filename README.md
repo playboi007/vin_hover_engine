@@ -50,6 +50,7 @@ This is an early prototype (version 0.0.1). The API will change. Do not use it i
 | --- | --- |
 | `Approach`: how near is the pointer, also from outside the target | Works |
 | `Dwell`: the pointer rests on the target | Works |
+| `FlickTo` and `FlickAcross`: the pointer flies to the target and stops, or flies through it | Works |
 | `Link`: a long rest ties the target to the pointer | Works |
 | Recognizers compete for a target, and a button protects its card | Works |
 | A state and a progress that repaint without a rebuild | Works |
@@ -58,7 +59,6 @@ This is an early prototype (version 0.0.1). The API will change. Do not use it i
 | Press outside the bounds of the parent, or near a small target | Works |
 | Correct result with dialogs, clips, scrolled lists and rotated targets | Works |
 | Thousands of targets | Works. See [Speed](#speed) |
-| Flick recognizer | Not yet |
 | Pressure: Force Touch on macOS, and touch screens or pens that measure it | Built and tested with false events. Not yet with a real trackpad |
 
 <p align="right"><a href="#readme-top">back to top</a></p>
@@ -212,6 +212,23 @@ HoverTarget(
 
 A click drops the target. The Escape key, or `hover.stop()`, ends the link with no drop.
 
+### Flicks
+
+There are two of them. `FlickTo` is a fast movement that stops suddenly on the target. `FlickAcross` is a fast movement through the target and out on another side:
+
+```dart
+HoverTarget(
+  recognizers: const [FlickTo(), FlickAcross()],
+  onEvent: (event) {
+    if (event is FlickedTo) _open();
+    if (event is FlickedAcross) _turnOver(event.direction);
+  },
+  child: const MyCard(),
+)
+```
+
+`FlickTo` competes for the target. When it wins, a `Dwell` of the same target does not start, but `Link(after: FlickTo)` can follow. `FlickAcross` only watches, so each target on the way gets it. Both have a `speed`, in logical pixels for each second. The default is 1000. No flick starts while a mouse button is down.
+
 ### Your own recognizer
 
 A recognizer is a `const` configuration and a state for each pointer. `vote` says when it wants the target. This one opens a menu when the pointer rests in the corner:
@@ -332,7 +349,7 @@ One frame at 60 Hz has 16.7 ms. To measure it on your computer, run [example/lib
 
 ## Example app
 
-The example has a card with a chain of effects: rest on the card, it changes into its back side, a ring fills, then the card follows the pointer until you click. Below it, three buttons glow when the pointer comes nearer.
+The example has a card with a chain of effects: rest on the card, it changes into its back side, a ring fills, then the card follows the pointer until you click. Below it, three buttons glow when the pointer comes nearer, and three cards react to flicks.
 
 ```bash
 cd example

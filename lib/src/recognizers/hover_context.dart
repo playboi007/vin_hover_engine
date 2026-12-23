@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/painting.dart';
 
 /// What the engine knows about one pointer, seen from one target.
 class HoverContext {
@@ -6,15 +7,18 @@ class HoverContext {
     required this.now,
     required this.global,
     required this.local,
+    required this.size,
     required this.distance,
     required this.regionReach,
     required this.inside,
     required this.isTop,
     required this.isCaptured,
     required this.isPressed,
+    required this.isFree,
     required this.pressure,
     required this.stage,
     required this.speed,
+    required this.velocity,
     required this.restSince,
     required this.ownedSince,
     required this.abruptStop,
@@ -28,6 +32,9 @@ class HoverContext {
 
   /// The pointer in the coordinates of the target. It can be outside the box.
   final Offset local;
+
+  /// The size of the target.
+  final Size size;
 
   /// Zero in the box of the target, otherwise the distance to it.
   final double distance;
@@ -48,12 +55,20 @@ class HoverContext {
   /// A button or a finger went down on the target and is still down.
   final bool isPressed;
 
+  /// No button is down, also not one that went down on another target. A finger
+  /// is always free.
+  final bool isFree;
+
   /// How hard the pointer presses. See `HoverState.pressure`.
   final double pressure;
   final int stage;
 
   /// Speed in logical pixels for each second, without jitter.
   final double speed;
+
+  /// Speed and direction on the screen at the last movement. It stays while the
+  /// pointer rests. See [abruptStop].
+  final Offset velocity;
 
   /// The time when the pointer started to rest on this target. A drift that is
   /// smaller than `HoverEngine.dwellRadius` is still a rest.
@@ -62,7 +77,7 @@ class HoverContext {
   /// The time when the present owner of the target started, or zero.
   final double ownedSince;
 
-  /// The pointer was still fast at its last movement.
+  /// The pointer came to this target and was still fast at its last movement.
   final bool abruptStop;
   final PointerDeviceKind kind;
 
