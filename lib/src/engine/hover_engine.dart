@@ -313,7 +313,9 @@ class HoverEngine {
         // Who scrolls does not rest.
         for (final session in _sessions.values) {
           if (session.kind == PointerDeviceKind.touch) continue;
-          session.restSince = now;
+          session
+            ..restSince = now
+            ..abruptStop = false;
           _needsUpdate.add(session);
         }
       });
@@ -351,6 +353,8 @@ class HoverEngine {
     final session = _record(e);
     if (e is PointerDownEvent) session.down = e.pointer;
     if (e is PointerUpEvent) session.down = null;
+    // The end of a drag is no flick.
+    if (isButton) session.abruptStop = false;
 
     if (session.capture case final capture? when !capture.hold) {
       if (!_isInWindow(e)) _endCapture(session, HoverEnd.pointerLeft);
@@ -440,7 +444,12 @@ class HoverEngine {
         ..anchor = e.position
         ..restSince = time
         ..rests += 1
+        ..velocity = session.motion.velocityAt(time)
         ..abruptStop = session.motion.abruptStop;
+    } else if (session.abruptStop && time - session.restSince <= _settleTime) {
+      // The last small steps show that a normal movement got slower. After that
+      // time, it is only a hand that shakes.
+      session.abruptStop = session.motion.abruptStop;
     }
     _last = session;
     _stats.addEvent(arrival);
@@ -460,6 +469,10 @@ class HoverEngine {
     }
     return _lastEventT = time;
   }
+
+  /// In a simulation, no normal movement of 200 ms or more looks like a sudden
+  /// stop with this limit. A larger one misses more stops of a hand that shakes.
+  static const _settleTime = .0161;
 
   // ── Pressure ───────────────────────────────────────────────
 

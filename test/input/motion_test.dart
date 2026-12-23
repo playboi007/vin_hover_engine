@@ -140,6 +140,11 @@ void main() {
     }
     expect(sudden.abruptStop, isTrue);
     expect(slow.abruptStop, isFalse);
+    final always = MotionTracker();
+    for (var i = 0; i <= 100; i++) {
+      always.add(Offset(i * 2, 0), i * 0.01);
+    }
+    expect(always.abruptStop, isFalse, reason: '200 px/s is not fast');
   });
 
   test('8000 samples per second retain correct history', () {

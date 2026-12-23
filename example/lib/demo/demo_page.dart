@@ -7,6 +7,7 @@ import 'package:vin_hover_engine/vin_hover_engine.dart';
 import '../morph/morph_controller.dart';
 import '../morph/morph_surface.dart';
 import 'demo_cards.dart';
+import 'flick_cards.dart';
 import 'glow_buttons.dart';
 import 'self_test.dart';
 
@@ -106,6 +107,8 @@ class _DemoPageState extends State<DemoPage>
                 ),
                 const SizedBox(height: 20),
                 const GlowButtons(),
+                const SizedBox(height: 20),
+                const FlickCards(),
                 const SizedBox(height: 20),
                 _StatusPanel(morph: _morph),
                 const SizedBox(height: 12),

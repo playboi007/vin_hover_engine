@@ -161,10 +161,12 @@ class MotionTracker {
     );
   }
 
-  /// Whether the pointer was still fast at its last movement.
+  /// Whether the pointer was still fast at its last movement. A normal movement
+  /// to a place gets slower before its end.
   bool get abruptStop {
-    final before = speedOver(0.06, 0.25);
     final last = speedOver(0, 0.06);
-    return before > 300 && last > 0.6 * before;
+    // A longer time would contain the rest before a short movement.
+    final before = speedOver(0.06, 0.12);
+    return last > 300 && last > 0.6 * before;
   }
 }
