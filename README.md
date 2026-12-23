@@ -128,7 +128,13 @@ The package is not on pub.dev. Install it from git.
    }
    ```
 
-   If your app has its own binding, add `HoverBindingMixin` to it as the last mixin. Without the binding, hover works, but a press outside the bounds does not.
+   If your app has its own binding, add `HoverBindingMixin` to it as the last mixin:
+
+   ```dart
+   class MyBinding extends SomeOtherBinding with HoverBindingMixin {}
+   ```
+
+   Without the binding, hover works, but a press outside the bounds does not. That is also the case in a normal widget test. An integration test can have its own binding only with `flutter drive`, see [example/integration_test](example/integration_test/app_test.dart).
 
 <p align="right"><a href="#readme-top">back to top</a></p>
 

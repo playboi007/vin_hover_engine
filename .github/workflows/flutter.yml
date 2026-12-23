@@ -41,7 +41,7 @@ jobs:
         working-directory: example
       - name: Check formatting
         if: matrix.label == '3.38.0'
-        run: dart format --output=none --set-exit-if-changed lib test example/lib example/test
+        run: dart format --output=none --set-exit-if-changed lib test example/lib example/test example/integration_test example/test_driver
       - name: Analyze on the oldest Flutter
         if: matrix.label == '3.38.0'
         run: flutter analyze --no-pub
@@ -81,7 +81,7 @@ jobs:
         working-directory: example
 
   macos:
-    name: macOS build, Flutter ${{ matrix.label }}
+    name: macOS build and integration test, Flutter ${{ matrix.label }}
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -103,3 +103,11 @@ jobs:
         working-directory: example
       - run: flutter build macos --debug --no-pub
         working-directory: example
+      - name: Integration test in a real window
+        # `flutter test` cannot use a binding of its own, so this uses drive.
+        run: >
+          flutter drive --no-pub -d macos
+          --driver=test_driver/integration_test.dart
+          --target=integration_test/app_test.dart
+        working-directory: example
+        timeout-minutes: 10

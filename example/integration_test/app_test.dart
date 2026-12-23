@@ -65,10 +65,7 @@ void main() {
                     child: HoverTarget(
                       recognizers: const [
                         Dwell(),
-                        Link(
-                          after: Dwell,
-                          time: Duration(milliseconds: 200),
-                        ),
+                        Link(after: Dwell, time: Duration(milliseconds: 200)),
                       ],
                       onEvent: (event) => events.add('${event.runtimeType}'),
                       child: GestureDetector(
@@ -106,11 +103,15 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('the macOS plugin is there', (tester) async {
-    final reply = await tester.binding.defaultBinaryMessenger.send(
-      'vin_hover_engine/pressure',
-      ByteData(1),
-    );
-    expect(reply?.lengthInBytes, 1);
-  }, skip: kIsWeb || defaultTargetPlatform != TargetPlatform.macOS);
+  testWidgets(
+    'the macOS plugin is there',
+    (tester) async {
+      final reply = await tester.binding.defaultBinaryMessenger.send(
+        'vin_hover_engine/pressure',
+        ByteData(1),
+      );
+      expect(reply?.lengthInBytes, 1);
+    },
+    skip: kIsWeb || defaultTargetPlatform != TargetPlatform.macOS,
+  );
 }
