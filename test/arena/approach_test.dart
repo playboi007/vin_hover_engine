@@ -66,6 +66,43 @@ void main() {
     );
   });
 
+  testWidgets('it does not blink when the pointer is exactly on a border', (
+    tester,
+  ) async {
+    // The right and the bottom border do not belong to a box. Here they belong
+    // to the neighbours.
+    const neighbour = ColoredBox(color: Colors.red, child: box);
+    await tester.pumpWidget(
+      page(
+        Padding(
+          padding: const EdgeInsets.all(100),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              neighbour,
+              Row(children: [neighbour, target(), neighbour]),
+              neighbour,
+            ],
+          ),
+        ),
+      ),
+    );
+    final gesture = await mouse(tester);
+    await gesture.moveTo(const Offset(250, 250));
+    for (final position in const [
+      Offset(300, 250),
+      Offset(250, 300),
+      Offset(300, 300),
+      Offset(200, 200),
+    ]) {
+      await gesture.moveTo(position);
+      expect(proximity(), 1, reason: '$position');
+    }
+    expect(log.take().where((e) => e.startsWith('Approach')), [
+      'ApproachStarted',
+    ]);
+  });
+
   testWidgets('it continues while another recognizer owns the target', (
     tester,
   ) async {
