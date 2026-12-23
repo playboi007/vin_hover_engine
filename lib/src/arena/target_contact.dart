@@ -299,7 +299,12 @@ class TargetContact {
         firstTime = time;
       }
     }
-    if (firstTime <= _context.now + HoverEngine.timeError) return first;
+    // Its time can be over when the app was busy. Then maybe the pointer moved
+    // before that time, and the event still waits. The timer comes after it.
+    const error = HoverEngine.timeError;
+    final sureUntil = _engine.sureUntil ?? double.negativeInfinity;
+    final isNow = (firstTime - _context.now).abs() <= error;
+    if (isNow || firstTime <= sureUntil + error) return first;
     deadline = firstTime;
     return null;
   }

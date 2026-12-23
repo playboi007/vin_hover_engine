@@ -351,6 +351,7 @@ class HoverEngine {
     if (!isMotion && !isButton) return;
 
     final session = _record(e);
+    _sureUntil = session.movedAt;
     if (e is PointerDownEvent) session.down = e.pointer;
     if (e is PointerUpEvent) session.down = null;
     // The end of a drag is no flick.
@@ -529,6 +530,14 @@ class HoverEngine {
   final List<(HoverController, HoverEvent)> _events = [];
   bool _inRound = false;
 
+  /// No movement before this time is missing. While the app is busy, events
+  /// wait. Each event knows only what happened before it. The timer knows what
+  /// happened before it was due, because it waits behind the older events. A
+  /// round with another reason, for example a frame, knows nothing: it is null.
+  @internal
+  double? get sureUntil => _sureUntil;
+  double? _sureUntil;
+
   bool get _hasWork =>
       _needsLook.isNotEmpty ||
       _needsUpdate.isNotEmpty ||
@@ -569,6 +578,7 @@ class HoverEngine {
       report(error, stack, 'while the hover engine handled the pointer');
     } finally {
       _inRound = false;
+      _sureUntil = null;
       _stats.update(_last, captured, now);
       updateClock();
     }
@@ -585,7 +595,9 @@ class HoverEngine {
       // The controller can belong to another target already.
       final target = controller.entry ?? entry;
       controller.publish(_stateOf(target, controller.state.value));
-      if (controller.hasProgress) _publishProgress(target, controller, now);
+      if (controller.hasProgress) {
+        _publishProgress(target, controller, _sureUntil ?? now);
+      }
     }
     final events = List.of(_events);
     _events.clear();
@@ -922,17 +934,16 @@ class HoverEngine {
   void _startTimer(double seconds) {
     // A real timer can be 1 ms too early. Then this waits 1 ms more.
     final wait = math.max(1000, (seconds * 1e6).round());
-    _timerAt = _deadline;
+    final sureUntil = _timerAt = _deadline;
     _timer = Timer(Duration(microseconds: wait), () {
       _timer = null;
       _timerAt = double.infinity;
-      _onTime();
+      if (_deadline > now + timeError) return updateClock();
+      _round(() {
+        _sureUntil = sureUntil;
+        _needsUpdate.addAll(_sessions.values);
+      });
     });
-  }
-
-  void _onTime() {
-    if (_deadline > now + timeError) return updateClock();
-    _round(() => _needsUpdate.addAll(_sessions.values));
   }
 
   /// Two times that are nearer than this are the same.
@@ -940,7 +951,6 @@ class HoverEngine {
   static const timeError = 2e-6;
 
   void _tick(Duration _) {
-    if (_deadline <= now + timeError) _onTime();
     final time = now;
     for (final session in _sessions.values) {
       for (final contact in session.contacts.values) {

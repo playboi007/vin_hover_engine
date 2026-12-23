@@ -27,6 +27,10 @@ class HoverContext {
   });
 
   /// Engine time in seconds. It only goes up, and starts at any value.
+  ///
+  /// To wait for a time, use `HoverRecognizerState.vote`. While the app is busy,
+  /// movements wait, so a pointer can look as if it rests. Only a vote is safe
+  /// from that.
   final double now;
   final Offset global;
 
